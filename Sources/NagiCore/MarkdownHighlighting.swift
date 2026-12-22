@@ -2,16 +2,20 @@ import Foundation
 
 /// What a stretch of text is, as far as the editor's colouring is concerned.
 ///
-/// Deliberately coarser than Markdown itself: the editor shows three colours
-/// plus a dimmed grey for punctuation, so a token exists only where it changes
-/// the colour. Anything not covered by a span is drawn in the body colour.
+/// Deliberately coarser than Markdown itself: a token exists only where it
+/// changes how the text is drawn. Anything not covered by a span is drawn as
+/// plain body text.
 public enum MarkdownToken: Equatable, Sendable {
-    /// The whole heading line, hashes included.
+    /// The hashes of a heading. Recedes like `marker`, at the heading's weight.
+    case headingMarker
+    /// A heading line after its hashes.
     case heading
     /// Punctuation that should recede: `- * + 1. [ ] > ** ` [ ]( )`.
     case marker
-    /// Inside backticks or a fenced block.
+    /// Inside backticks. Drawn on a rounded surface.
     case code
+    /// A line inside a fenced block.
+    case codeBlock
     /// The text after a `>`.
     case quoteText
     /// The label between `[` and `]`.
@@ -47,11 +51,12 @@ public enum MarkdownHighlighting {
                 continue
             }
             if isFenced {
-                append(&spans, line.start, line.end, .code)
+                append(&spans, line.start, line.end, .codeBlock)
                 continue
             }
-            if isHeadingLine(u) {
-                append(&spans, line.start, line.end, .heading)
+            if let level = headingLevel(u) {
+                append(&spans, line.start, line.start + level, .headingMarker)
+                append(&spans, line.start + level, line.end, .heading)
                 continue
             }
             guard let prefix = BlockPrefix.parse(line.text) else {
@@ -81,11 +86,11 @@ public enum MarkdownHighlighting {
 
     /// One to six hashes at the very start of the line, followed by a space.
     /// The space matters: `#見出し` is a word, not a heading.
-    private static func isHeadingLine(_ u: [UInt16]) -> Bool {
+    private static func headingLevel(_ u: [UInt16]) -> Int? {
         var i = 0
         while i < u.count, u[i] == ASCII.hash { i += 1 }
-        guard i >= 1, i <= 6, i < u.count else { return false }
-        return u[i] == ASCII.space
+        guard i >= 1, i <= 6, i < u.count, u[i] == ASCII.space else { return nil }
+        return i
     }
 
     // MARK: - inline level
@@ -154,8 +159,7 @@ public enum MarkdownHighlighting {
     /// `**bold**` / `*italic*` / `__…__` / `_…_`.
     ///
     /// Only the delimiters get a span. The text between them keeps the body
-    /// colour, because the editor never changes weight — a bold run would be the
-    /// one place where a line's height moves as you type.
+    /// style: weight is reserved for headings.
     private static func emphasisSpans(
         _ u: [UInt16],
         at open: Int,

@@ -51,6 +51,12 @@ private final class StubRevealer {
     var revealed: [URL] = []
 }
 
+/// Collects the appearances the app asked AppKit to adopt.
+@MainActor
+private final class StubAppearance {
+    var applied: [AppearancePreference] = []
+}
+
 /// Builds an environment with every side effect stubbed out.
 @MainActor
 private struct Harness {
@@ -59,6 +65,7 @@ private struct Harness {
     let hotkey = StubHotkey()
     let settings = StubSettings()
     let revealer = StubRevealer()
+    let appearance = StubAppearance()
     let notesDir: URL
     let scratch: URL
 
@@ -76,11 +83,13 @@ private struct Harness {
 
         let picked = pickerReturns
         let recorder = revealer
+        let appearanceRecorder = appearance
         env = AppEnvironment(
             preferences: preferences,
             store: StashStore(fileURL: scratch.appendingPathComponent("state.json")),
             directoryPicker: { picked },
-            folderRevealer: { recorder.revealed.append($0) }
+            folderRevealer: { recorder.revealed.append($0) },
+            appearanceApplier: { appearanceRecorder.applied.append($0) }
         )
         env.start(window: window, hotkey: hotkey, settings: settings)
     }
@@ -138,11 +147,27 @@ struct AppEnvironmentTests {
         #expect(h.env.ui.message?.kind == .info)
     }
 
-    @Test("ファイル名が空なら保存せず、名前欄にフォーカスを移す")
-    func saveWithoutFilenameFocusesNameField() {
+    @Test("ファイル名が空でも自動命名で保存し、付いた名前を知らせる")
+    func saveWithoutFilenameNamesAutomatically() throws {
         let h = Harness()
         defer { h.cleanUp() }
 
+        h.env.session.body = "本文だけ書いた"
+        h.env.save()
+
+        let name = try #require(h.savedFiles().first)
+        #expect(name.wholeMatch(of: /nagi-\d{8}-\d{6}\.md/) != nil)
+        #expect(h.env.ui.message?.text == "保存しました: \(name)")
+        #expect(h.env.session.body.isEmpty)
+        #expect(h.window.hideCount == 1)
+    }
+
+    @Test("使えない文字だけのファイル名は保存せず、名前欄にフォーカスを移す")
+    func saveWithUnusableFilenameFocusesNameField() {
+        let h = Harness()
+        defer { h.cleanUp() }
+
+        h.env.session.filename = "///"
         h.env.session.body = "本文だけ書いた"
         h.env.save()
 
@@ -604,5 +629,129 @@ struct AppEnvironmentTests {
         h.env.setHotkey(Hotkey(keyCode: 45, carbonModifiers: Hotkey.cmdKey))
 
         #expect(h.env.hotkeyDisplay == "⌘N")
+    }
+
+    // MARK: - appearance
+
+    @Test("外観を選ぶと保存され、その場で反映される")
+    func settingAppearancePersistsAndApplies() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        #expect(h.env.appearance == .system)
+
+        h.env.setAppearance(.dark)
+
+        #expect(h.env.appearance == .dark)
+        #expect(h.env.preferences.appearance == .dark)
+        #expect(h.appearance.applied == [.dark])
+    }
+
+    @Test("起動時に保存済みの外観を反映する")
+    func appliesStoredAppearance() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.env.preferences.appearance = .light
+
+        h.env.applyAppearance()
+
+        #expect(h.appearance.applied == [.light])
+    }
+
+    // MARK: - stash list
+
+    /// Three stashes, listed "3", "2", "1", with the list open.
+    private func openList() throws -> Harness {
+        let h = Harness()
+        for body in ["1", "2", "3"] {
+            h.env.session.body = body
+            try h.env.session.stash()
+        }
+        h.env.toggleStashList()
+        #expect(h.env.ui.isStashListVisible)
+        return h
+    }
+
+    private func selectedBody(_ h: Harness) -> String? {
+        h.env.session.stashes.first { $0.id == h.env.selectedStashID }?.body
+    }
+
+    @Test("一覧を開くと先頭が選ばれ、↑↓ は端で止まる")
+    func stashSelectionMovesAndStops() throws {
+        let h = try openList()
+        defer { h.cleanUp() }
+        #expect(selectedBody(h) == "3")
+
+        h.env.perform(.selectPrevious)
+        #expect(selectedBody(h) == "3")
+        h.env.perform(.selectNext)
+        #expect(selectedBody(h) == "2")
+        h.env.perform(.selectNext)
+        h.env.perform(.selectNext)
+        #expect(selectedBody(h) == "1")
+    }
+
+    @Test("一覧を開き直すと選択は先頭に戻る")
+    func reopeningResetsSelection() throws {
+        let h = try openList()
+        defer { h.cleanUp() }
+        h.env.perform(.selectNext)
+
+        h.env.perform(.close)
+        #expect(h.env.ui.isStashListVisible == false)
+        #expect(h.window.hideCount == 0)
+        h.env.toggleStashList()
+
+        #expect(selectedBody(h) == "3")
+    }
+
+    @Test("戻すと選択中のメモがエディタに入り、一覧が閉じる")
+    func restoringSelection() throws {
+        let h = try openList()
+        defer { h.cleanUp() }
+        h.env.perform(.selectNext)
+
+        h.env.perform(.restore)
+
+        #expect(h.env.session.body == "2")
+        #expect(h.env.session.stashes.map(\.body) == ["3", "1"])
+        #expect(h.env.ui.isStashListVisible == false)
+    }
+
+    @Test("削除すると次の行、末尾なら前の行が選ばれ、一覧は開いたまま")
+    func discardingMovesSelection() throws {
+        let h = try openList()
+        defer { h.cleanUp() }
+        h.env.perform(.selectNext)
+
+        h.env.perform(.discard)
+        #expect(h.env.session.stashes.map(\.body) == ["3", "1"])
+        #expect(selectedBody(h) == "1")
+
+        h.env.perform(.discard)
+        #expect(selectedBody(h) == "3")
+        #expect(h.env.ui.isStashListVisible)
+        #expect(h.env.canUndoDiscard)
+    }
+
+    @Test("一覧が空のときのキー操作は何もしない")
+    func commandsOnEmptyListAreHarmless() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.env.toggleStashList()
+
+        for command in [StashListCommand.selectNext, .selectPrevious, .restore, .discard] {
+            h.env.perform(command)
+        }
+
+        #expect(h.env.selectedStashID == nil)
+        #expect(h.env.ui.isStashListVisible)
+    }
+
+    @Test("ウインドウを隠すと一覧も閉じる")
+    func hidingClosesList() throws {
+        let h = try openList()
+        defer { h.cleanUp() }
+        h.env.hideCaptureWindow()
+        #expect(h.env.ui.isStashListVisible == false)
     }
 }

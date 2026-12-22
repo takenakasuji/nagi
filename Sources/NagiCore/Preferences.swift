@@ -1,5 +1,12 @@
 import Foundation
 
+/// Which appearance the app draws in. `system` follows macOS.
+public enum AppearancePreference: String, CaseIterable, Sendable {
+    case system
+    case light
+    case dark
+}
+
 /// Typed access to the app's settings.
 ///
 /// The `UserDefaults` instance is injected so tests can run against a throwaway
@@ -9,6 +16,7 @@ public final class Preferences {
         static let notesDirectory = "notesDirectoryPath"
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
+        static let appearance = "appearance"
     }
 
     private let defaults: UserDefaults
@@ -33,6 +41,14 @@ public final class Preferences {
                 defaults.removeObject(forKey: Key.notesDirectory)
             }
         }
+    }
+
+    /// An unknown stored value reads as `.system` rather than failing.
+    public var appearance: AppearancePreference {
+        get {
+            defaults.string(forKey: Key.appearance).flatMap(AppearancePreference.init) ?? .system
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
     }
 
     /// The global hotkey that summons the capture window.

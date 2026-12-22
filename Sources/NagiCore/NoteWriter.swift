@@ -59,6 +59,22 @@ public enum NoteWriter {
         return markdownName(safe) == safe ? nil : ".md"
     }
 
+    /// The name given to a note the user did not name: `nagi-YYYYMMDD-HHmmss`,
+    /// without the extension. Collisions are ``write(body:filename:to:)``'s job.
+    ///
+    /// The single source of the naming rule — the editor's live preview and the
+    /// save both call it, so what is shown and what is written cannot drift. The
+    /// calendar is pinned to Gregorian: with a Japanese-era system calendar,
+    /// `.current` would put the era year in the filename.
+    public static func automaticName(at date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return String(format: "nagi-%04d%02d%02d-%02d%02d%02d",
+                      c.year ?? 0, c.month ?? 0, c.day ?? 0,
+                      c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+
     /// Writes `body` as UTF-8 to `<directory>/<filename>.md`.
     ///
     /// Never overwrites: on collision a counter is inserted before the

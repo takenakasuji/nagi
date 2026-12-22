@@ -3,8 +3,8 @@ import Foundation
 /// A single note buffer. Used both for the currently-open editor content
 /// (the "active draft") and for entries in the stash list.
 ///
-/// `filename` may be empty — a stash does not require a decided name; the name
-/// is only mandatory at save time (enforced by ``NoteWriter``).
+/// `filename` may be empty — a stash does not require a decided name, and saving
+/// one names it automatically (``NoteWriter/automaticName(at:timeZone:)``).
 public struct Draft: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public var filename: String
@@ -35,14 +35,25 @@ public struct Draft: Identifiable, Codable, Equatable, Sendable {
     /// A short label for lists: the first non-blank body line, falling back to
     /// the filename, then to a placeholder.
     public var displayTitle: String {
-        let firstLine = body
+        firstBodyLine ?? trimmedFilename ?? "(空のメモ)"
+    }
+
+    /// The first line of a row in the stash list.
+    public var listTitle: String { trimmedFilename ?? "無題" }
+
+    /// The second line of a row in the stash list.
+    public var listPreview: String { firstBodyLine ?? "本文なし" }
+
+    private var trimmedFilename: String? {
+        let name = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    private var firstBodyLine: String? {
+        body
             .split(whereSeparator: \.isNewline)
+            .lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first(where: { !$0.isEmpty })
-
-        if let firstLine { return firstLine }
-
-        let name = filename.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "(空のメモ)" : name
     }
 }

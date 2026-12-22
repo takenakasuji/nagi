@@ -121,6 +121,27 @@ struct CaptureKeyBindingTests {
 
     // MARK: incidental flags
 
+    @Test("退避リストのキー操作")
+    func stashListKeys() {
+        func command(_ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> StashListCommand? {
+            CaptureKeyBinding.stashListCommand(keyCode: keyCode, modifiers: modifiers)
+        }
+        // 矢印キーには実機で .function と .numericPad が必ず付いてくる
+        #expect(command(126, [.function, .numericPad]) == .selectPrevious)
+        #expect(command(125, [.function, .numericPad]) == .selectNext)
+        #expect(command(36) == .restore)
+        #expect(command(76, .numericPad) == .restore)
+        #expect(command(51) == .discard)
+        #expect(command(117, .function) == .discard)
+        #expect(command(53) == .close)
+
+        #expect(command(0) == nil)
+        // ⌘↩ は保存のまま。⌘⌫ や ⇧↩ も一覧の操作にしない
+        #expect(command(36, .command) == nil)
+        #expect(command(51, .command) == nil)
+        #expect(command(36, .shift) == nil)
+    }
+
     @Test("CapsLock や Fn が付いていても判定は変わらない")
     func incidentalFlagsAreIgnored() {
         #expect(command("\r", 36, [.command, .capsLock]) == .save)

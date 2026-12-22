@@ -8,9 +8,18 @@ final class CapturePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    /// No title bar: it would put an empty strip above the filename row, and
+    /// would impose the system's corner radius. `CaptureView` draws the rounded
+    /// background, the border and the close button instead.
+    static let captureStyle: NSWindow.StyleMask = [.borderless, .resizable]
+
     /// Invoked before the key equivalent reaches the view hierarchy. Returning
     /// true consumes the event.
     var onCommand: ((CaptureCommand) -> Void)?
+
+    /// Whether the stash list is open, and so entitled to the keyboard.
+    var isStashListOpen: (() -> Bool)?
+    var onStashListCommand: ((StashListCommand) -> Void)?
 
     /// Reports whether the filename field is holding an uncommitted reading.
     var onFilenameCompositionChange: ((Bool) -> Void)?
@@ -37,6 +46,7 @@ final class CapturePanel: NSPanel {
     /// Escape rule in `CLAUDE.md`.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if CaptureKeyBinding.isBareEscape(event), isComposing { return false }
+        if handleForStashList(event) { return true }
 
         if let command = CaptureKeyBinding.command(for: event) {
             onCommand?(command)
@@ -51,6 +61,7 @@ final class CapturePanel: NSPanel {
     /// Every key event passes through here unless the key equivalent stage
     /// consumed it first — `performKeyEquivalent` reports on those paths.
     override func sendEvent(_ event: NSEvent) {
+        if handleForStashList(event) { return }
         super.sendEvent(event)
         switch event.type {
         case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown:
@@ -58,6 +69,42 @@ final class CapturePanel: NSPanel {
         default:
             break
         }
+    }
+
+    /// Gives the open stash list the keyboard, whichever view has focus.
+    ///
+    /// Focus stays in the editor while the list is open, so the panel has to take
+    /// the keys before the responder chain does. Called from both stages of
+    /// dispatch — Escape has to be claimed at the key-equivalent stage, ahead of
+    /// the `.cancelAction` button, and not every bare key is sure to visit that
+    /// stage. An event consumed at the first never reaches the second, so nothing
+    /// fires twice.
+    ///
+    /// Ordinary typing is swallowed rather than let through to the body behind
+    /// the list: the ⌫ meant to correct a typo there would delete a stash.
+    /// Auto-repeat only moves the selection, for the same reason — a held ⌫ would
+    /// empty the list, and only the last deletion can be undone.
+    ///
+    /// During a conversion every key belongs to the input method.
+    private func handleForStashList(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, isStashListOpen?() == true, !isComposing else { return false }
+
+        guard let command = CaptureKeyBinding.stashListCommand(
+            keyCode: event.keyCode, modifiers: event.modifierFlags
+        ) else {
+            return CaptureKeyBinding.isPlainTyping(event.modifierFlags)
+        }
+        let isMovement = command == .selectPrevious || command == .selectNext
+        if isMovement || !event.isARepeat { onStashListCommand?(command) }
+        return true
+    }
+
+    /// Gives the filename field's editor the app's caret and selection colours.
+    /// It is SwiftUI's own view, reachable only once it takes focus.
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let accepted = super.makeFirstResponder(responder)
+        (firstResponder as? NSTextView)?.applyNagiColors()
+        return accepted
     }
 
     /// Publishes whether the filename field is holding an uncommitted reading.
@@ -95,11 +142,34 @@ final class CapturePanel: NSPanel {
     }
 }
 
+extension CapturePanel {
+    /// Wires the panel's key handling to the app.
+    func connect(to env: AppEnvironment) {
+        onCommand = { [weak env] command in
+            switch command {
+            case .save: env?.save()
+            case .stash: env?.stash()
+            case .settings: env?.showSettings()
+            }
+        }
+        isStashListOpen = { [weak env] in env?.ui.isStashListVisible ?? false }
+        onStashListCommand = { [weak env] in env?.perform($0) }
+
+        // The guard is not an optimisation: the panel reports after every key
+        // and mouse-down, and an unguarded `@Observable` write would re-render
+        // `CaptureView` on each of them.
+        onFilenameCompositionChange = { [weak env] composing in
+            guard let env, env.ui.isFilenameComposing != composing else { return }
+            env.ui.isFilenameComposing = composing
+        }
+    }
+}
+
 /// Owns the capture window: creates it lazily, shows it centred and focused,
 /// and hides it without destroying the text.
 @MainActor
-public final class CaptureWindowController: NSObject {
-    private var panel: CapturePanel?
+public final class CaptureWindowController {
+    private(set) var panel: CapturePanel?
     private let env: AppEnvironment
 
     /// Remembers size and position between launches. Without it the panel
@@ -109,7 +179,6 @@ public final class CaptureWindowController: NSObject {
 
     public init(env: AppEnvironment) {
         self.env = env
-        super.init()
     }
 
     public var isVisible: Bool { panel?.isVisible ?? false }
@@ -153,39 +222,23 @@ public final class CaptureWindowController: NSObject {
     private func makePanel() -> CapturePanel {
         let panel = CapturePanel(
             contentRect: NSRect(x: 0, y: 0, width: 660, height: 440),
-            // .titled gives standard rounded corners and a drag region for free;
-            // the titlebar itself is hidden below for a clean look.
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: CapturePanel.captureStyle,
             backing: .buffered,
             defer: false
         )
 
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
+        // The window itself is clear; the shadow follows what `CaptureView` draws.
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .utilityWindow
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.minSize = NSSize(width: 420, height: 260)
 
-        panel.onCommand = { [weak env] command in
-            switch command {
-            case .save: env?.save()
-            case .stash: env?.stash()
-            case .settings: env?.showSettings()
-            }
-        }
-
-        // The guard is not an optimisation: the panel reports after every key
-        // and mouse-down, and an unguarded `@Observable` write would re-render
-        // `CaptureView` on each of them.
-        panel.onFilenameCompositionChange = { [weak env] composing in
-            guard let env, env.ui.isFilenameComposing != composing else { return }
-            env.ui.isFilenameComposing = composing
-        }
+        panel.connect(to: env)
 
         let root = CaptureView(
             session: env.session,
@@ -195,7 +248,6 @@ public final class CaptureWindowController: NSObject {
         .environment(env)
 
         panel.contentView = NSHostingView(rootView: root)
-        panel.delegate = self
 
         return panel
     }
@@ -222,15 +274,5 @@ public final class CaptureWindowController: NSObject {
             // Slightly above centre reads better than dead centre.
             y: visible.midY - size.height / 2 + visible.height * 0.06
         ))
-    }
-}
-
-extension CaptureWindowController: NSWindowDelegate {
-    /// The red close button would otherwise call `close()` directly, bypassing
-    /// the one path that persists the draft. Route it through the same door as
-    /// Escape and the hotkey instead of letting it become a second hide path.
-    public func windowShouldClose(_ sender: NSWindow) -> Bool {
-        env.hideCaptureWindow()
-        return false
     }
 }

@@ -10,7 +10,8 @@ extension Range where Bound == Int {
 
 /// The capture window's text view.
 ///
-/// Nearly behaviour-free. It exists so the body editor can be found by type — in
+/// Nearly behaviour-free. It exists to own the TextKit 1 stack that draws inline
+/// code (``MarkdownLayoutManager``), so the body editor can be found by type — in
 /// `updateNSView`, and in the tests that reach into the hosted view tree — and to
 /// report the one thing the text system will not: that an input method is holding
 /// text which has not been committed yet.
@@ -22,6 +23,24 @@ extension Range where Bound == Int {
 /// have to defer to `hasMarkedText()` immediately, so it could never do anything.
 /// See the Escape rule in `CLAUDE.md`.
 final class NagiTextView: NSTextView {
+    /// A text view assembled around its own layout manager does not retain the
+    /// storage at the root of that chain, so it has to be held here.
+    private var ownedStorage: NSTextStorage?
+
+    /// The editor as the capture window uses it.
+    static func makeBodyEditor() -> NagiTextView {
+        let storage = NSTextStorage()
+        let layoutManager = MarkdownLayoutManager()
+        let container = NSTextContainer(
+            size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        )
+        storage.addLayoutManager(layoutManager)
+        layoutManager.addTextContainer(container)
+        let textView = NagiTextView(frame: .zero, textContainer: container)
+        textView.ownedStorage = storage
+        return textView
+    }
+
     /// Called with `hasMarkedText()` whenever an input method starts, changes or
     /// abandons a conversion.
     ///
@@ -45,6 +64,13 @@ final class NagiTextView: NSTextView {
     override func unmarkText() {
         super.unmarkText()
         onCompositionChange?(hasMarkedText())
+    }
+}
+
+extension NSTextView {
+    func applyNagiColors() {
+        insertionPointColor = Palette.accent
+        selectedTextAttributes = [.backgroundColor: Palette.textSelection]
     }
 }
 
@@ -80,7 +106,7 @@ enum MarkdownTextViewHighlighting {
         }
         storage.endEditing()
 
-        // Otherwise a character typed straight after a code span inherits green.
+        // Otherwise a character typed straight after a code span inherits its font.
         textView.typingAttributes = MarkdownTheme.bodyAttributes
     }
 
@@ -134,10 +160,13 @@ struct MarkdownTextView: NSViewRepresentable {
     /// field still works.
     var focusToken: UUID?
 
+    /// Space around the text. The placeholder is laid out from the same value.
+    static let inset = NSSize(width: 30, height: 24)
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let textView = NagiTextView(frame: .zero)
+        let textView = NagiTextView.makeBodyEditor()
         textView.delegate = context.coordinator
         textView.onCompositionChange = { [coordinator = context.coordinator] composing in
             coordinator.report(composing: composing)
@@ -149,6 +178,7 @@ struct MarkdownTextView: NSViewRepresentable {
         textView.font = MarkdownTheme.font
         textView.textColor = MarkdownTheme.bodyColor
         textView.typingAttributes = MarkdownTheme.bodyAttributes
+        textView.applyNagiColors()
 
         // Every one of these rewrites what the user typed, and this is a file
         // format where "--" and a curly quote are not the same as what was typed.
@@ -157,15 +187,9 @@ struct MarkdownTextView: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
 
-        textView.textContainerInset = NSSize(width: 10, height: 8)
+        textView.textContainerInset = Self.inset
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = true
-        // Spelled out rather than `.greatestFiniteMagnitude`: NSSize takes
-        // CGFloat, and the shorthand is ambiguous between CGFloat and Double.
-        textView.textContainer?.containerSize = NSSize(
-            width: 0,
-            height: CGFloat.greatestFiniteMagnitude
-        )
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
                                   height: CGFloat.greatestFiniteMagnitude)

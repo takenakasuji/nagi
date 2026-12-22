@@ -37,7 +37,7 @@ struct RealAppKitIntegrationTests {
 
         let panel = CapturePanel(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: CapturePanel.captureStyle,
             backing: .buffered,
             defer: false
         )
@@ -108,7 +108,7 @@ struct RealAppKitIntegrationTests {
 
         let panel = CapturePanel(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: CapturePanel.captureStyle,
             backing: .buffered,
             defer: false
         )
@@ -197,7 +197,7 @@ struct RealAppKitIntegrationTests {
     ) -> CapturePanel {
         let panel = CapturePanel(
             contentRect: NSRect(x: 0, y: 0, width: 660, height: 440),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: CapturePanel.captureStyle,
             backing: .buffered,
             defer: false
         )
@@ -499,7 +499,7 @@ struct RealAppKitIntegrationTests {
         #expect(textView.hasMarkedText() == false)
         #expect(textView.string == "## 見出し")
         // 塗り漏れがない（apply の hasMarkedText ガードに引っかかっていない）
-        #expect(textView.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        #expect(textView.textStorage?.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
                 == MarkdownTheme.color(for: .heading))
         // delegate が読みかけを一度も見ていない
         #expect(spy.seen == ["## 見出し"])
@@ -519,6 +519,8 @@ struct RealAppKitIntegrationTests {
         }
         // UTF-16 の位置: "## 見出し" が 0..<6、改行が 6、"- 項目" が 7..<11。
         #expect(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+                == MarkdownTheme.color(for: .headingMarker))
+        #expect(storage.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
                 == MarkdownTheme.color(for: .heading))
         // 箇条書きの "-"
         #expect(storage.attribute(.foregroundColor, at: 7, effectiveRange: nil) as? NSColor
@@ -547,7 +549,7 @@ struct RealAppKitIntegrationTests {
                 == NSUnderlineStyle.single.rawValue)
         #expect(storage.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor
                 == MarkdownTheme.color(for: .linkText))
-        // URL は同じ色だが下線は引かない
+        // URL は薄い色で、下線は引かない
         #expect(storage.attribute(.underlineStyle, at: 10, effectiveRange: nil) == nil)
         #expect(storage.attribute(.foregroundColor, at: 10, effectiveRange: nil) as? NSColor
                 == MarkdownTheme.color(for: .linkURL))
@@ -561,7 +563,7 @@ struct RealAppKitIntegrationTests {
         -> (panel: CapturePanel, view: NagiTextView, coordinator: MarkdownTextView.Coordinator) {
         let panel = CapturePanel(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
+            styleMask: CapturePanel.captureStyle,
             backing: .buffered,
             defer: false
         )
@@ -1037,9 +1039,7 @@ struct RealAppKitIntegrationTests {
         defer { controller.hide() }
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 
-        guard let panel = NSApp.windows.compactMap({ $0 as? CapturePanel })
-            .first(where: { $0.delegate === controller })
-        else {
+        guard let panel = controller.panel else {
             Issue.record("コントローラの CapturePanel が見つからない")
             return
         }
@@ -1168,6 +1168,184 @@ struct RealAppKitIntegrationTests {
         #expect(textView.hasMarkedText())
         // 変換中は本文に届かないまま（＝プレースホルダを body で判定できない理由）
         #expect(env.session.body.isEmpty)
+    }
+
+    // MARK: - 退避リストのキー操作
+
+    /// 退避 2 件（一覧の順に "新", "古"）で、一覧を開いた実パネル。本文にフォーカスがある。
+    private func makePanelWithOpenList(
+        env: AppEnvironment,
+        onRequestHide: @escaping () -> Void = {}
+    ) throws -> (CapturePanel, NagiTextView) {
+        for body in ["古", "新"] {
+            env.session.body = body
+            try env.session.stash()
+        }
+        let panel = makeHostedPanel(env: env, onRequestHide: onRequestHide)
+        panel.connect(to: env)
+        let textView = try #require(firstDescendant(NagiTextView.self, in: panel.contentView!))
+        #expect(panel.makeFirstResponder(textView))
+        env.toggleStashList()
+        runUpdatePass(panel)
+        return (panel, textView)
+    }
+
+    @Test("本文にフォーカスがあっても、↓ と ↩ で退避したメモを戻せる")
+    func stashListKeysWinOverTheBody() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        let (panel, _) = try makePanelWithOpenList(env: env)
+        defer { panel.orderOut(nil) }
+
+        dispatch(keyEvent(characters: "\u{F701}", keyCode: 125, modifiers: [.function, .numericPad]),
+                 through: panel)
+        dispatch(keyEvent(characters: "\r", keyCode: 36, modifiers: []), through: panel)
+
+        #expect(env.session.body == "古")
+        #expect(env.session.stashes.map(\.body) == ["新"])
+        #expect(env.ui.isStashListVisible == false)
+    }
+
+    /// 実際の NSApplication が key equivalent の段を通すかはキーによる。どちらの段に
+    /// 先に来ても 1 回だけ効くこと。
+    @Test("sendEvent だけに届いたキーでも一覧が受け取る")
+    func stashListKeysWorkThroughSendEventAlone() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        let (panel, _) = try makePanelWithOpenList(env: env)
+        defer { panel.orderOut(nil) }
+
+        panel.sendEvent(keyEvent(characters: "\u{7F}", keyCode: 51, modifiers: []))
+
+        #expect(env.session.stashes.map(\.body) == ["古"])
+    }
+
+    @Test("一覧が開いているときの Escape は一覧だけを閉じ、次の Escape で窓を隠す")
+    func escapeClosesTheListFirst() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        var hides = 0
+        let (panel, _) = try makePanelWithOpenList(env: env, onRequestHide: { hides += 1 })
+        defer { panel.orderOut(nil) }
+        let escape = keyEvent(characters: "\u{1B}", keyCode: 53, modifiers: [])
+
+        dispatch(escape, through: panel)
+        #expect(env.ui.isStashListVisible == false)
+        #expect(hides == 0)
+
+        dispatch(escape, through: panel)
+        #expect(hides == 1)
+    }
+
+    /// 通してしまうと、一覧の後ろの本文に文字が入り、直後の ⌫ が打ち間違いの
+    /// 訂正ではなく退避したメモの削除になる。
+    @Test("一覧が開いている間、文字キーは後ろの本文に入らない")
+    func typingDoesNotReachTheBodyBehindTheList() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        let (panel, textView) = try makePanelWithOpenList(env: env)
+        defer { panel.orderOut(nil) }
+        let key = keyEvent(characters: "a", keyCode: 0, modifiers: [])
+
+        dispatch(key, through: panel)
+        #expect(textView.string == "")
+
+        // 対照: 閉じれば同じイベントが本文に入る。
+        env.perform(.close)
+        dispatch(key, through: panel)
+        #expect(textView.string == "a")
+    }
+
+    @Test("⌫ を押しっぱなしにしても 1 件しか消えない")
+    func heldDeleteDiscardsOnlyOne() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        let (panel, _) = try makePanelWithOpenList(env: env)
+        defer { panel.orderOut(nil) }
+
+        for isRepeat in [false, true, true] {
+            dispatch(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: "\u{7F}",
+                charactersIgnoringModifiers: "\u{7F}", isARepeat: isRepeat, keyCode: 51
+            )!, through: panel)
+        }
+
+        #expect(env.session.stashes.map(\.body) == ["古"])
+    }
+
+    @Test("変換中のキーは一覧ではなく入力メソッドのもの")
+    func compositionKeepsItsKeysWhileTheListIsOpen() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        let (panel, textView) = try makePanelWithOpenList(env: env)
+        defer { panel.orderOut(nil) }
+        textView.setMarkedText("かんじ",
+                               selectedRange: NSRange(location: 3, length: 0),
+                               replacementRange: NSRange(location: 0, length: 0))
+
+        #expect(panel.performKeyEquivalent(
+            with: keyEvent(characters: "\r", keyCode: 36, modifiers: [])) == false)
+        #expect(env.session.stashes.count == 2)
+        #expect(env.ui.isStashListVisible)
+    }
+
+    // MARK: - 見た目の土台
+
+    @Test("本文は TextKit 1 で組まれ、インラインコードの面を描ける")
+    func bodyEditorUsesTheCodeSurfaceLayoutManager() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        env.session.body = "`ls`"
+        let panel = makeHostedPanel(env: env, onRequestHide: {})
+        defer { panel.orderOut(nil) }
+        let textView = try #require(firstDescendant(NagiTextView.self, in: panel.contentView!))
+
+        #expect(textView.layoutManager is MarkdownLayoutManager)
+        #expect(textView.textStorage?.attribute(.inlineCodeSurface, at: 1, effectiveRange: nil) != nil)
+        #expect(textView.insertionPointColor == Palette.accent)
+    }
+
+    /// 大きさを変えられない窓なので、中身とずれると余白か見切れになる。
+    @Test("設定の窓は中身と同じ大きさになる")
+    func settingsWindowFitsItsContent() throws {
+        bootstrapAppKit()
+        let (env, cleanUp) = makeScratchEnvironment()
+        defer { cleanUp() }
+        let controller = SettingsWindowController(env: env)
+        controller.show()
+        let window = try #require(controller.window)
+        defer { window.orderOut(nil) }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+
+        let wanted = try #require(window.contentViewController).preferredContentSize
+        #expect(wanted.width == 520)
+        #expect(window.frame.size == wanted)
+    }
+
+    @Test("色は外観に応じて切り替わる")
+    func paletteFollowsAppearance() throws {
+        func hex(_ color: NSColor, _ name: NSAppearance.Name) throws -> Int {
+            var result = 0
+            try #require(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                let c = color.usingColorSpace(.sRGB)!
+                result = Int((c.redComponent * 255).rounded()) << 16
+                    | Int((c.greenComponent * 255).rounded()) << 8
+                    | Int((c.blueComponent * 255).rounded())
+            }
+            return result
+        }
+        #expect(try hex(Palette.accent, .aqua) == 0x1F7A72)
+        #expect(try hex(Palette.accent, .darkAqua) == 0x8FC7C0)
+        #expect(try hex(Palette.windowBackground, .aqua) == 0xF6F6F3)
+        #expect(try hex(Palette.windowBackground, .darkAqua) == 0x232322)
     }
 }
 

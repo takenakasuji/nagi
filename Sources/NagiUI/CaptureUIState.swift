@@ -27,6 +27,10 @@ public final class CaptureUIState {
     public var focusRequest: FocusRequest?
     public var isStashListVisible = false
 
+    /// The row last chosen in the stash list. May name a stash that is gone; read
+    /// `AppEnvironment.selectedStashID`, which resolves that.
+    var chosenStashID: UUID?
+
     /// True while an input method is holding an unconfirmed reading in the body.
     ///
     /// Nothing else can see it: a conversion posts no `textDidChange` (measured),

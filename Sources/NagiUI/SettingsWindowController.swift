@@ -34,7 +34,7 @@ final class SettingsWindow: NSWindow {
 
 @MainActor
 public final class SettingsWindowController: SettingsWindowPresenting {
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private let env: AppEnvironment
 
     public init(env: AppEnvironment) {
@@ -58,26 +58,37 @@ public final class SettingsWindowController: SettingsWindowPresenting {
 
     private func makeWindow() -> NSWindow {
         let window = SettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 320),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 380),
             // Leaving .miniaturizable and .resizable out renders those buttons
             // dimmed, which is what a settings window should look like.
-            styleMask: [.titled, .closable],
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.title = "Nagi 設定"
+        // Still set for the window menu and VoiceOver, but drawn by `SettingsView`:
+        // where the system puts a title differs between macOS versions.
+        window.title = "設定"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = Palette.windowBackground
         window.isReleasedWhenClosed = false
         // A normal level is right here: unlike the capture panel, Settings is
         // not a transient overlay and should not float above other apps.
         window.level = .normal
 
-        let host = NSHostingView(rootView: SettingsView().environment(env))
+        let titleBarHeight = NSWindow.frameRect(forContentRect: .zero, styleMask: [.titled]).height
+        let host = NSHostingController(
+            rootView: SettingsView(titleBarHeight: titleBarHeight).environment(env)
+        )
         // The window cannot be resized, and its content grows when an error or
         // a hint appears (a failed login-item registration, "修飾キーが必要です").
         // Sizing it once at creation clipped those messages; let the window
-        // follow its content instead.
+        // follow its content instead. That takes a content view *controller*: an
+        // `NSHostingView` with the same option leaves the window's size alone.
         host.sizingOptions = [.preferredContentSize]
-        window.contentView = host
+        // The content draws its own title bar row, so it must start at the top.
+        host.safeAreaRegions = []
+        window.contentViewController = host
         return window
     }
 }

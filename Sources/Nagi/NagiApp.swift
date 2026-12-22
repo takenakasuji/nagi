@@ -17,8 +17,8 @@ struct NagiApp: App {
             // everywhere else until the user opens Settings. Show it here.
             Button("新規メモ（\(env.hotkeyDisplay)）") { env.newNote() }
             Button("退避した下書き") {
-                env.ui.isStashListVisible = true
                 env.showCaptureWindow()
+                env.showStashList()
             }
             Button("編集中のメモを破棄") { env.discardCurrent() }
 
@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // First run has nowhere to save; ask once rather than failing at ⌘Enter.
         let env = AppDelegate.environment
+        env.applyAppearance()
         if !env.hasNotesDirectory {
             env.chooseNotesDirectory()
             // Choosing a folder used to be the whole of first run: the panel

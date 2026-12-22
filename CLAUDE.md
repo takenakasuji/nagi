@@ -78,7 +78,15 @@ These encode bugs that were found the hard way. Changing them will reintroduce t
 
 **Inline feedback (`ui.inform` / `ui.warn`) must be set *before* `hideCaptureWindow()`, and `showCaptureWindow()` clears it.** Setting it after the hide meant nothing could ever render the message, and it then survived into the next summon — a fresh, empty note greeting the user with "保存しました: foo.md". `AppEnvironment.beginAction()` is the single place that clears stale feedback (and expires the discard-undo offer).
 
-**The capture panel's close button is routed through `windowShouldClose` to `AppEnvironment.hideCaptureWindow()`, returning `false`.** `.closable` is in the style mask, so without the delegate the red button calls `close()` directly and becomes a second hide path that skips `suspend()` — the exact bug the rule above was written for.
+**The capture panel is borderless (`CapturePanel.captureStyle`), and `CaptureView` draws the window — background, 14pt corners, border and the red close button.** A title bar would put an empty strip above the filename row. The close button is an ordinary SwiftUI button calling `onRequestHide`, i.e. `AppEnvironment.hideCaptureWindow()`. Do not add `.titled`/`.closable` back: the system's red button calls `close()` directly and becomes a second hide path that skips `suspend()` — the exact bug the first rule was written for.
+
+**While the stash list is open, `CapturePanel.handleForStashList` owns the keyboard, from both dispatch stages.** The list is drawn inside the window, not as an `NSPopover` (which would be its own window and take the keys), so focus stays in the editor. Escape has to be claimed in `performKeyEquivalent`, ahead of the `.cancelAction` button, or it hides the window instead of the list; `sendEvent` covers bare keys that do not visit that stage. An event consumed in the first never reaches the second. Ordinary typing is swallowed on purpose — let through, it lands in the body behind the list, and the ⌫ meant to correct it deletes a stash. Auto-repeat only moves the selection, because only the last deletion can be undone. During an IME conversion the panel steps aside for all of it.
+
+**A blank filename is named by `NoteWriter.automaticName(at:)`, the only place the rule exists.** `DraftSession.save(at:)` and the live preview in the header both call it. A name that was typed but sanitizes to nothing (`///`) is still refused with `.emptyFilename` — replacing it silently would discard what the user asked for.
+
+**Colours live in `Palette.swift`, not an asset catalog.** Compiling a catalog needs `actool`, which only ships with a full Xcode. Views name a role and never write a hex value.
+
+**The body editor is TextKit 1, assembled in `NagiTextView.makeBodyEditor()`,** because `MarkdownLayoutManager` draws the rounded surface behind inline code. The view does not retain the storage at the root of that chain, so `ownedStorage` must stay.
 
 **The hotkey recorder's `NSEvent` local monitor is scoped to the window that armed it.** A local monitor sees every key press in the app, and returning `nil` starves the rest of the app of it — without the guard, arming the recorder and then summoning the capture window leaves it unable to accept a single character.
 
@@ -111,10 +119,10 @@ These encode bugs that were found the hard way. Changing them will reintroduce t
 
 ## Testing
 
-Test-first. All 190 tests run in under four seconds and the pure layers are covered thoroughly; the `RealAppKitIntegrationTests` suite exercises the actual `NSPanel`, real `RegisterEventHotKey`, synthesised `NSEvent`s through `performKeyEquivalent`, and real `setMarkedText` conversions, so it needs a window server (30 of the 190 — the other 160 run headless in about 0.05s).
+Test-first. All 221 tests run in under ten seconds and the pure layers are covered thoroughly; the `RealAppKitIntegrationTests` suite exercises the actual `NSPanel`, real `RegisterEventHotKey`, synthesised `NSEvent`s through `performKeyEquivalent`, and real `setMarkedText` conversions, so it needs a window server (43 of the 221 — the other 178 run headless in about 0.06s).
 
 Prefer pushing logic somewhere it can be tested as a pure function — `CaptureKeyBinding` exists precisely so key-equivalent rules could be pinned down without an event loop or a real keystroke. Tests are named in Japanese, matching the UI language.
 
 ## UI language
 
-The interface is Japanese. The user-facing term for a parked draft is **退避** — used consistently across the button, the list, toolbar messages and the menu. (Internal code still calls it `stash`.)
+The interface is Japanese. The user-facing term for a parked draft is **退避** — used consistently across the buttons, the list, toolbar messages and the menu. **退避中** is the list, **退避する** is the action; keep the two apart. (Internal code still calls it `stash`.)

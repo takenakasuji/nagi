@@ -131,6 +131,37 @@ struct NoteWriterTests {
         }
     }
 
+    // MARK: - automatic names
+
+    /// 2026-12-22 09:54:00 JST
+    private static let moment = Date(timeIntervalSince1970: 1_797_900_840)
+    private static let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+
+    @Test("自動命名は nagi-YYYYMMDD-HHmmss")
+    func automaticNameFormat() {
+        #expect(NoteWriter.automaticName(at: Self.moment, timeZone: Self.tokyo)
+                == "nagi-20261222-095400")
+    }
+
+    @Test("自動命名は渡されたタイムゾーンの時刻を使う")
+    func automaticNameUsesTimeZone() {
+        #expect(NoteWriter.automaticName(at: Self.moment, timeZone: TimeZone(identifier: "UTC")!)
+                == "nagi-20261222-005400")
+    }
+
+    @Test("自動命名が衝突したら -2、-3 と連番が付く")
+    func automaticNameCollisions() throws {
+        try withTempDir { dir in
+            let name = NoteWriter.automaticName(at: Self.moment, timeZone: Self.tokyo)
+            let names = try (0..<3).map { _ in
+                try NoteWriter.write(body: "x", filename: name, to: dir).lastPathComponent
+            }
+            #expect(names == ["nagi-20261222-095400.md",
+                              "nagi-20261222-095400-2.md",
+                              "nagi-20261222-095400-3.md"])
+        }
+    }
+
     // MARK: - the hint shown in the name field
 
     // The editor shows this faintly after what the user typed. It is derived

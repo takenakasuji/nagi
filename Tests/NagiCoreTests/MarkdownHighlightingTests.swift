@@ -4,20 +4,23 @@ import Testing
 
 @Suite("Markdown の色付け（ブロック）")
 struct MarkdownHighlightingTests {
-    @Test("見出しは行全体が見出し色")
+    @Test("見出しは # だけが記号、残りが見出し")
     func highlightsHeadingLine() {
         #expect(MarkdownHighlighting.spans(in: "## 決まったこと")
-                == [MarkdownSpan(range: 0..<9, token: .heading)])
+                == [MarkdownSpan(range: 0..<2, token: .headingMarker),
+                    MarkdownSpan(range: 2..<9, token: .heading)])
     }
 
     @Test("見出しは 1 段から 6 段まで")
     func headingLevelsOneThroughSix() {
         // "# 一段" は 1 + 1 + 2 = 4 コード単位
         #expect(MarkdownHighlighting.spans(in: "# 一段")
-                == [MarkdownSpan(range: 0..<4, token: .heading)])
+                == [MarkdownSpan(range: 0..<1, token: .headingMarker),
+                    MarkdownSpan(range: 1..<4, token: .heading)])
         // "###### 六段" は 6 + 1 + 2 = 9
         #expect(MarkdownHighlighting.spans(in: "###### 六段")
-                == [MarkdownSpan(range: 0..<9, token: .heading)])
+                == [MarkdownSpan(range: 0..<6, token: .headingMarker),
+                    MarkdownSpan(range: 6..<9, token: .heading)])
     }
 
     @Test("空白のない # と 7 段以上は見出しではない")
@@ -60,8 +63,8 @@ struct MarkdownHighlightingTests {
         // 書いている途中は必ずこの状態を通るので、ここが崩れると打鍵中ずっと崩れる
         #expect(MarkdownHighlighting.spans(in: "```swift\nlet a = 1\nlet b = 2") == [
             MarkdownSpan(range: 0..<8, token: .marker),
-            MarkdownSpan(range: 9..<18, token: .code),
-            MarkdownSpan(range: 19..<28, token: .code),
+            MarkdownSpan(range: 9..<18, token: .codeBlock),
+            MarkdownSpan(range: 19..<28, token: .codeBlock),
         ])
     }
 
@@ -69,7 +72,7 @@ struct MarkdownHighlightingTests {
     func closedFenceStopsAtTheClosingLine() {
         #expect(MarkdownHighlighting.spans(in: "```\nx\n```\n- 続き") == [
             MarkdownSpan(range: 0..<3, token: .marker),
-            MarkdownSpan(range: 4..<5, token: .code),
+            MarkdownSpan(range: 4..<5, token: .codeBlock),
             MarkdownSpan(range: 6..<9, token: .marker),
             MarkdownSpan(range: 10..<12, token: .marker),
         ])
@@ -78,7 +81,8 @@ struct MarkdownHighlightingTests {
     @Test("日本語が混ざってもオフセットがずれない")
     func offsetsSurviveJapaneseText() {
         #expect(MarkdownHighlighting.spans(in: "メモ\n## 決まったこと")
-                == [MarkdownSpan(range: 3..<12, token: .heading)])
+                == [MarkdownSpan(range: 3..<5, token: .headingMarker),
+                    MarkdownSpan(range: 5..<12, token: .heading)])
     }
 
     @Test("空行はスパンを生まない")
