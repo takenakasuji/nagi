@@ -44,16 +44,16 @@ public final class CaptureUIState {
     /// closure was installed.
     public var isBodyComposing = false
 
-    /// True while an input method is holding an unconfirmed reading in the
-    /// filename field.
+    /// What the filename field shows while an input method is holding an
+    /// unconfirmed reading in it, or `nil` when there is none.
     ///
-    /// The `.md` hint reads this to step aside during a conversion: the hint's
-    /// position is measured from the filename *binding*, which the reading never
-    /// reaches, so mid-conversion the hint would sit on top of the text being
-    /// typed. The field editor is SwiftUI's, so unlike the body there is no
+    /// The field is as wide as its text, and the reading never reaches the
+    /// filename *binding*, so mid-conversion the width has to come from here. The field editor is SwiftUI's, so unlike the body there is no
     /// `setMarkedText` override to report from — `CapturePanel` reads the state
     /// as events pass through it (`reportFilenameComposition()`).
-    public var isFilenameComposing = false
+    public var filenameComposition: String?
+
+    public var isFilenameComposing: Bool { filenameComposition != nil }
 
     /// Short-lived feedback shown under the editor (e.g. "名前を入れてください").
     public var message: Message?

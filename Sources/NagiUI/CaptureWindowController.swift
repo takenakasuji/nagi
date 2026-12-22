@@ -21,8 +21,9 @@ final class CapturePanel: NSPanel {
     var isStashListOpen: (() -> Bool)?
     var onStashListCommand: ((StashListCommand) -> Void)?
 
-    /// Reports whether the filename field is holding an uncommitted reading.
-    var onFilenameCompositionChange: ((Bool) -> Void)?
+    /// Reports the filename field's text while it holds an uncommitted reading,
+    /// `nil` otherwise.
+    var onFilenameCompositionChange: ((String?) -> Void)?
 
     /// Claims ⌘Return / ⌘⇧S / ⌘, before the focused `NSTextView` sees them, and
     /// steps out of Escape's way while an IME conversion is in flight.
@@ -107,13 +108,14 @@ final class CapturePanel: NSPanel {
         return accepted
     }
 
-    /// Publishes whether the filename field is holding an uncommitted reading.
+    /// Publishes what the filename field shows while it holds an uncommitted
+    /// reading.
     ///
-    /// This exists because the `.md` hint's position is computed from the
-    /// filename *binding*, which a conversion never updates — `setMarkedText`
-    /// posts no change (measured for the body; the field editor behaves the
-    /// same), so the reading sits on screen while the binding still holds the
-    /// pre-conversion text, and the hint would overlap it. The body's
+    /// This exists because the field's width is computed from the filename
+    /// *binding*, which a conversion never updates — `setMarkedText` posts no
+    /// change (measured for the body; the field editor behaves the same), so the
+    /// reading would be cut off at the width of the pre-conversion text, and the
+    /// preview of the automatic name drawn on top of it. The body's
     /// `NagiTextView` reports its own conversions by overriding `setMarkedText`;
     /// the filename field cannot — its field editor is SwiftUI's — so the panel
     /// reads the state at the only observation points it has: events passing
@@ -122,11 +124,10 @@ final class CapturePanel: NSPanel {
     /// the time `sendEvent` returns, the marked text is settled.
     ///
     /// The body is excluded by type, not by claiming the first responder must be
-    /// a field editor: a conversion in the body must not blink the filename's
-    /// hint, whose position is still correct.
+    /// a field editor: a conversion in the body leaves the filename as it was.
     func reportFilenameComposition() {
         let composing = isComposing && !(firstResponder is NagiTextView)
-        onFilenameCompositionChange?(composing)
+        onFilenameCompositionChange?(composing ? (firstResponder as? NSText)?.string ?? "" : nil)
     }
 
     /// Whether the focused view is holding text an input method has not committed
@@ -158,9 +159,9 @@ extension CapturePanel {
         // The guard is not an optimisation: the panel reports after every key
         // and mouse-down, and an unguarded `@Observable` write would re-render
         // `CaptureView` on each of them.
-        onFilenameCompositionChange = { [weak env] composing in
-            guard let env, env.ui.isFilenameComposing != composing else { return }
-            env.ui.isFilenameComposing = composing
+        onFilenameCompositionChange = { [weak env] text in
+            guard let env, env.ui.filenameComposition != text else { return }
+            env.ui.filenameComposition = text
         }
     }
 }
@@ -203,7 +204,7 @@ public final class CaptureWindowController {
         // The composition flag can be stale here: the panel only reports when an
         // event passes through it, and a conversion that ended while the window
         // was hidden produced no event this panel saw. Re-read reality now, or
-        // the `.md` hint stays needlessly hidden until the first keystroke.
+        // the filename field stays sized for the old reading until the first keystroke.
         panel.reportFilenameComposition()
 
         // Land the caret in the body so the user can type immediately; the

@@ -918,7 +918,7 @@ struct RealAppKitIntegrationTests {
         let panel = makeHostedPanel(env: env, onRequestHide: {})
         defer { panel.orderOut(nil) }
 
-        var reported: [Bool] = []
+        var reported: [String?] = []
         panel.onFilenameCompositionChange = { reported.append($0) }
 
         guard let field = firstDescendant(NSTextField.self, in: panel.contentView!) else {
@@ -939,7 +939,7 @@ struct RealAppKitIntegrationTests {
         // 流れる——そこを通ったあとに「変換中」が報されていること。
         dispatch(keyEvent(characters: "\u{1B}", keyCode: 53, modifiers: []),
                  through: panel)
-        #expect(reported.last == true)
+        #expect(reported.last == .some("かんじ"))
 
         // 確定。次のイベントの通過で解除が報される。矢印キーなのは、確定後の
         // Escape は隠しボタンに取られて窓を隠してしまうから。
@@ -947,7 +947,7 @@ struct RealAppKitIntegrationTests {
         #expect(fieldEditor.hasMarkedText() == false)
         dispatch(keyEvent(characters: "\u{F702}", keyCode: 123, modifiers: []),
                  through: panel)
-        #expect(reported.last == false)
+        #expect(reported.last == .some(nil))
     }
 
     /// 本文で変換していても `.md` ヒントは退かせない。ファイル名は変わっていない
@@ -963,7 +963,7 @@ struct RealAppKitIntegrationTests {
         let panel = makeHostedPanel(env: env, onRequestHide: {})
         defer { panel.orderOut(nil) }
 
-        var reported: [Bool] = []
+        var reported: [String?] = []
         panel.onFilenameCompositionChange = { reported.append($0) }
 
         guard let textView = firstDescendant(NagiTextView.self, in: panel.contentView!) else {
@@ -981,7 +981,7 @@ struct RealAppKitIntegrationTests {
         // 本文の変換そのものは `isBodyComposing` の経路が拾う。こちらの信号が
         // 立っていないことが本題。
         #expect(env.ui.isBodyComposing)
-        #expect(!reported.contains(true))
+        #expect(reported.allSatisfy { $0 == nil })
     }
 
     /// ⌘Return は key equivalent の段で消費され、`sendEvent` には届かない——
@@ -997,7 +997,7 @@ struct RealAppKitIntegrationTests {
         let panel = makeHostedPanel(env: env, onRequestHide: {})
         defer { panel.orderOut(nil) }
 
-        var reported: [Bool] = []
+        var reported: [String?] = []
         panel.onFilenameCompositionChange = { reported.append($0) }
 
         guard let field = firstDescendant(NSTextField.self, in: panel.contentView!) else {
@@ -1017,7 +1017,7 @@ struct RealAppKitIntegrationTests {
                                 through: panel)
 
         #expect(consumed)
-        #expect(reported.last == true)
+        #expect(reported.last == .some("かんじ"))
     }
 
     /// 上の信号が実配線で `CaptureUIState` まで届くこと。`makePanel()` の配線を

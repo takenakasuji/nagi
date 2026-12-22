@@ -658,6 +658,18 @@ struct AppEnvironmentTests {
         #expect(h.appearance.applied == [.light])
     }
 
+    @Test("開くと、空のメモの自動の名前はその時刻になる")
+    func openingRefreshesTheAutomaticFilename() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.env.session.refreshAutomaticFilename(at: Date(timeIntervalSince1970: 0))
+        let stale = h.env.session.automaticFilename
+
+        h.env.showCaptureWindow()
+
+        #expect(h.env.session.automaticFilename != stale)
+    }
+
     // MARK: - language
 
     @Test("言語を選ぶと保存され、知らせも画面の文言もその言語になる")

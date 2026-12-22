@@ -75,6 +75,19 @@ public final class DraftSession {
         body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The name the note gets if the user gives it none: the time it was opened.
+    ///
+    /// Shown in the field and used by ``save()``, so what is written is what was
+    /// on screen. It does not tick — a changing time distracts from writing.
+    public var automaticFilename: String { NoteWriter.automaticName(at: currentCreatedAt) }
+
+    /// Call when a note is put in front of the user. An untouched one is as good
+    /// as new, so it takes the time it is opened at; a started one keeps its name.
+    public func refreshAutomaticFilename(at date: Date = Date()) {
+        guard isCurrentEmpty else { return }
+        currentCreatedAt = date
+    }
+
     /// Empties the editor and starts a fresh buffer identity.
     private func resetBuffer() {
         filename = ""
@@ -91,13 +104,13 @@ public final class DraftSession {
 
     /// ⌘Enter — write the note to disk, then clear the editor.
     ///
-    /// A blank filename is named after `date`. Throws
+    /// A blank filename becomes ``automaticFilename``. Throws
     /// ``NoteWriterError/emptyFilename`` without touching the editor when a name
     /// *was* typed but nothing of it is usable ("///"): silently swapping in a
     /// timestamp would discard what the user asked for.
     @discardableResult
-    public func save(at date: Date = Date()) throws -> URL {
-        let name = isFilenameBlank ? NoteWriter.automaticName(at: date) : filename
+    public func save() throws -> URL {
+        let name = isFilenameBlank ? automaticFilename : filename
         let url = try NoteWriter.write(body: body, filename: name, to: notesDirectory)
         resetBuffer()
         try persist(activeDraft: nil)
