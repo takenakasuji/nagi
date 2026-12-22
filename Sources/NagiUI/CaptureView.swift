@@ -22,6 +22,8 @@ public struct CaptureView: View {
     /// It gets the request's token instead and makes itself first responder.
     @State private var bodyFocusToken: UUID?
 
+    private var strings: Strings { env.strings }
+
     private static let cornerRadius: CGFloat = 14
     private static let headerHeight: CGFloat = 52
     private static let footerHeight: CGFloat = 50
@@ -107,19 +109,19 @@ public struct CaptureView: View {
         }
         .buttonStyle(.plain)
         .padding(-6)
-        .help("閉じる esc")
-        .accessibilityLabel("閉じる")
+        .help(strings.close + " esc")
+        .accessibilityLabel(strings.close)
     }
 
     private var filenameField: some View {
-        // The placeholder is drawn by `filenameHint`, which also has to show a
-        // name that changes every second.
+        // The placeholder is drawn by `filenameHint`, together with the
+        // extension.
         TextField("", text: $session.filename)
             .textFieldStyle(.plain)
             .font(Self.nameFont)
             .foregroundStyle(Palette.textPrimary.ui)
             .focused($focusedField, equals: .filename)
-            .accessibilityLabel("ファイル名（任意）")
+            .accessibilityLabel(strings.filenamePlaceholder)
             // Enter in the name field jumps to the body rather than saving, so a
             // stray Return never writes a half-written note.
             //
@@ -133,7 +135,7 @@ public struct CaptureView: View {
     }
 
     /// What the field shows besides the typed text: the extension that will be
-    /// written, and while the name is blank, the placeholder or the name the note
+    /// written, and while the name is blank, the placeholder or a note that a name
     /// will be given.
     ///
     /// Not while a conversion is in flight: the reading on screen never reaches
@@ -149,13 +151,15 @@ public struct CaptureView: View {
                     EmptyView()
                 } else if !session.isFilenameBlank {
                     typedNameSuffix(fieldWidth: proxy.size.width)
-                } else if session.isBodyBlank {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("ファイル名（任意）").font(Self.nameFont)
+                } else {
+                    // Says that a name will be given, not which: the time in it is
+                    // not settled until the save, and a clock ticking here flickered
+                    // beside the text being written.
+                    HStack(alignment: .firstTextBaseline, spacing: session.isBodyBlank ? 4 : 2) {
+                        Text(session.isBodyBlank ? strings.filenamePlaceholder : strings.automaticName)
+                            .font(Self.nameFont)
                         suffixText(".md")
                     }
-                } else {
-                    automaticNamePreview
                 }
             }
             .foregroundStyle(Palette.textFaint.ui)
@@ -176,29 +180,6 @@ public struct CaptureView: View {
                 Text(" ").font(Self.nameFont).frame(width: typed + 2)
                 suffixText(suffix)
             }
-        }
-    }
-
-    /// The name the note would get if it were saved now, ticking with the clock.
-    private var automaticNamePreview: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
-            // The epoch as the start puts the ticks on whole seconds.
-            TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { context in
-                Text(NoteWriter.automaticName(at: context.date))
-                    // Fixed-width digits, or ".md" would twitch every second.
-                    .font(Self.nameFont.monospacedDigit())
-            }
-            suffixText(".md")
-            Text("自動命名")
-                .font(.system(size: 11))
-                .padding(.horizontal, 8)
-                .frame(height: 20)
-                // Not a Capsule: stroked at this size its ends come out with stray
-                // vertical ticks.
-                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.tagBorder.ui) }
-                .foregroundStyle(Palette.textSecondary.ui)
-                .padding(.leading, 8)
-                .fixedSize()
         }
     }
 
@@ -227,9 +208,9 @@ public struct CaptureView: View {
             .background(Palette.chip.ui, in: RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(QuietButtonStyle())
-        .help("保存先を変更: \(path)")
-        .accessibilityLabel("保存先 \(path)")
-        .accessibilityHint("保存先フォルダを変更します")
+        .help(strings.changeDestination(path))
+        .accessibilityLabel(strings.destinationLabel(path))
+        .accessibilityHint(strings.changeFolderHint)
     }
 
     // MARK: - body
@@ -249,7 +230,7 @@ public struct CaptureView: View {
             // primary use is "type the first word into an empty editor", that is
             // the common case, not an edge case.
             if session.body.isEmpty && !ui.isBodyComposing {
-                Text("雑に書く。整理はあとで Claude に任せる。")
+                Text(strings.bodyPlaceholder)
                     .font(.system(size: 15))
                     .foregroundStyle(Palette.textFaint.ui)
                     .lineLimit(1)
@@ -308,9 +289,9 @@ public struct CaptureView: View {
                     .frame(width: Self.settingsButtonSize, height: Self.settingsButtonSize)
             }
             .buttonStyle(QuietButtonStyle())
-            .help("設定 ⌘,")
+            .help(strings.settings + " ⌘,")
             // .help() is a tooltip, not a label — VoiceOver needs this.
-            .accessibilityLabel("設定")
+            .accessibilityLabel(strings.settings)
 
             stashListButton
 
@@ -321,21 +302,21 @@ public struct CaptureView: View {
             Spacer(minLength: 8)
 
             Button { env.stash() } label: {
-                shortcutLabel("退避する", "⌘⇧S")
+                shortcutLabel(strings.stash, "⌘⇧S")
                     .foregroundStyle(hasBody ? Palette.textBody.ui : Palette.textFaint.ui)
                     .padding(.horizontal, 10)
                     .frame(height: 30)
             }
             .buttonStyle(QuietButtonStyle())
             .disabled(!hasBody)
-            .help("書きかけを退避してエディタを空にする")
+            .help(strings.stashHelp)
 
             Button { env.save() } label: {
-                shortcutLabel("保存", "⌘↩", weight: .semibold, onAccent: true)
+                shortcutLabel(strings.save, "⌘↩", weight: .semibold, onAccent: true)
             }
             .buttonStyle(AccentButtonStyle(height: 30, horizontalPadding: 12))
             .disabled(!hasBody)
-            .help("保存先フォルダに .md として書き出す（⌘S も可）")
+            .help(strings.saveHelp)
         }
         .font(.system(size: 13))
         .padding(.horizontal, Self.footerPadding)
@@ -347,7 +328,7 @@ public struct CaptureView: View {
         return Button { env.toggleStashList() } label: {
             HStack(spacing: 8) {
                 Image(systemName: "tray").font(.system(size: 14))
-                Text("退避中")
+                Text(strings.stashed)
                 if !session.stashes.isEmpty {
                     Text("\(session.stashes.count)")
                         .font(.system(size: 11, weight: .semibold))
@@ -363,8 +344,8 @@ public struct CaptureView: View {
             .fixedSize()
         }
         .buttonStyle(QuietButtonStyle(isActive: isOpen))
-        .help("退避中のメモを開く")
-        .accessibilityLabel("退避中のメモ \(session.stashes.count)件")
+        .help(strings.openStashedHelp)
+        .accessibilityLabel(strings.stashedCount(session.stashes.count))
     }
 
     private func shortcutLabel(
@@ -408,7 +389,7 @@ public struct CaptureView: View {
 
             // A discarded draft exists nowhere else, so offer the way back.
             if env.canUndoDiscard {
-                Button("元に戻す") { env.undoDiscardStash() }
+                Button(strings.undo) { env.undoDiscardStash() }
                     .buttonStyle(.plain)
                     .foregroundStyle(Palette.accent.ui)
                     .fixedSize()
@@ -417,7 +398,7 @@ public struct CaptureView: View {
         .font(.system(size: 11))
         .help(message.text)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(message.kind == .warning ? "警告" : "通知"): \(message.text)")
+        .accessibilityLabel("\(message.kind == .warning ? strings.warning : strings.notice): \(message.text)")
     }
 
     /// Escape — and it wins wherever focus is, the body included.

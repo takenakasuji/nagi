@@ -13,29 +13,7 @@ struct NagiApp: App {
 
     var body: some Scene {
         MenuBarExtra("Nagi", systemImage: "wind") {
-            // The global hotkey is the primary way in, and it is invisible
-            // everywhere else until the user opens Settings. Show it here.
-            Button("新規メモ（\(env.hotkeyDisplay)）") { env.newNote() }
-            Button("退避した下書き") {
-                env.showCaptureWindow()
-                env.showStashList()
-            }
-            Button("編集中のメモを破棄") { env.discardCurrent() }
-
-            Divider()
-
-            if env.hasNotesDirectory {
-                Button("保存先を Finder で開く") { env.revealNotesDirectory() }
-            } else {
-                Button("保存先フォルダを選ぶ…") { env.chooseNotesDirectory() }
-            }
-            Button("設定…") { env.showSettings() }
-                .keyboardShortcut(",", modifiers: .command)
-
-            Divider()
-
-            Button("Nagi を終了") { NSApp.terminate(nil) }
-                .keyboardShortcut("q", modifiers: .command)
+            MenuContent(env: env)
         }
         .menuBarExtraStyle(.menu)
     }
@@ -60,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // hotkey the app is driven by. Open the window once and name it.
             if env.hasNotesDirectory {
                 env.showCaptureWindow()
-                env.ui.inform("\(env.hotkeyDisplay) でいつでも呼び出せます")
+                env.introduceHotkey()
             }
         }
     }

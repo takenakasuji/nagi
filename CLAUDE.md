@@ -82,7 +82,7 @@ These encode bugs that were found the hard way. Changing them will reintroduce t
 
 **While the stash list is open, `CapturePanel.handleForStashList` owns the keyboard, from both dispatch stages.** The list is drawn inside the window, not as an `NSPopover` (which would be its own window and take the keys), so focus stays in the editor. Escape has to be claimed in `performKeyEquivalent`, ahead of the `.cancelAction` button, or it hides the window instead of the list; `sendEvent` covers bare keys that do not visit that stage. An event consumed in the first never reaches the second. Ordinary typing is swallowed on purpose — let through, it lands in the body behind the list, and the ⌫ meant to correct it deletes a stash. Auto-repeat only moves the selection, because only the last deletion can be undone. During an IME conversion the panel steps aside for all of it.
 
-**A blank filename is named by `NoteWriter.automaticName(at:)`, the only place the rule exists.** `DraftSession.save(at:)` and the live preview in the header both call it. A name that was typed but sanitizes to nothing (`///`) is still refused with `.emptyFilename` — replacing it silently would discard what the user asked for.
+**A blank filename is named by `NoteWriter.automaticName(at:)`, the only place the rule exists.** `DraftSession.save(at:)` calls it. The header only shows `{自動命名}.md`, on purpose: a live preview of the name flickered every second next to where the user is writing. A name that was typed but sanitizes to nothing (`///`) is still refused with `.emptyFilename` — replacing it silently would discard what the user asked for.
 
 **Colours live in `Palette.swift`, not an asset catalog.** Compiling a catalog needs `actool`, which only ships with a full Xcode. Views name a role and never write a hex value.
 
@@ -119,10 +119,12 @@ These encode bugs that were found the hard way. Changing them will reintroduce t
 
 ## Testing
 
-Test-first. All 221 tests run in under ten seconds and the pure layers are covered thoroughly; the `RealAppKitIntegrationTests` suite exercises the actual `NSPanel`, real `RegisterEventHotKey`, synthesised `NSEvent`s through `performKeyEquivalent`, and real `setMarkedText` conversions, so it needs a window server (43 of the 221 — the other 178 run headless in about 0.06s).
+Test-first. All 224 tests run in under ten seconds and the pure layers are covered thoroughly; the `RealAppKitIntegrationTests` suite exercises the actual `NSPanel`, real `RegisterEventHotKey`, synthesised `NSEvent`s through `performKeyEquivalent`, and real `setMarkedText` conversions, so it needs a window server (43 of the 224 — the other 181 run headless in about 0.06s).
 
-Prefer pushing logic somewhere it can be tested as a pure function — `CaptureKeyBinding` exists precisely so key-equivalent rules could be pinned down without an event loop or a real keystroke. Tests are named in Japanese, matching the UI language.
+Prefer pushing logic somewhere it can be tested as a pure function — `CaptureKeyBinding` exists precisely so key-equivalent rules could be pinned down without an event loop or a real keystroke. Tests are named in Japanese, matching the language the project is written up in.
 
 ## UI language
 
-The interface is Japanese. The user-facing term for a parked draft is **退避** — used consistently across the buttons, the list, toolbar messages and the menu. **退避中** is the list, **退避する** is the action; keep the two apart. (Internal code still calls it `stash`.)
+The interface is in Japanese and English. It follows macOS (`Locale.preferredLanguages`, English when neither is listed) unless Settings says otherwise, and switches while running. All text lives in `Strings.swift`, both languages side by side, read through `AppEnvironment.strings` — never write a user-facing literal in a view, and keep `NagiCore` free of interface text (it returns `nil` and the UI supplies "無題"). It is a table in code rather than `.lproj` files because a missing translation then fails to compile, and there is no resource bundle for `build-app.sh` to place and sign. `CFBundleLocalizations` in `Info.plist` declares the languages to macOS; extend it along with the table.
+
+The user-facing term for a parked draft is **退避** / **stash** — used consistently across the buttons, the list, toolbar messages and the menu. **退避中** / **Stashed** is the list, **退避する** / **Stash** is the action; keep the two apart.

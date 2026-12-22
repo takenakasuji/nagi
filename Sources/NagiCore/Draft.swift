@@ -32,24 +32,14 @@ public struct Draft: Identifiable, Codable, Equatable, Sendable {
             && body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// A short label for lists: the first non-blank body line, falling back to
-    /// the filename, then to a placeholder.
-    public var displayTitle: String {
-        firstBodyLine ?? trimmedFilename ?? "(空のメモ)"
-    }
-
-    /// The first line of a row in the stash list.
-    public var listTitle: String { trimmedFilename ?? "無題" }
-
-    /// The second line of a row in the stash list.
-    public var listPreview: String { firstBodyLine ?? "本文なし" }
-
-    private var trimmedFilename: String? {
+    /// The name without surrounding whitespace, or `nil` when there is none.
+    public var trimmedFilename: String? {
         let name = filename.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : name
     }
 
-    private var firstBodyLine: String? {
+    /// The first non-blank line of the body, or `nil` when there is none.
+    public var firstBodyLine: String? {
         body
             .split(whereSeparator: \.isNewline)
             .lazy
