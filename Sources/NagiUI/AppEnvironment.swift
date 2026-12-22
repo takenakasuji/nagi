@@ -17,6 +17,7 @@ public final class AppEnvironment {
 
     @ObservationIgnored private let directoryPicker: DirectoryPicker
     @ObservationIgnored private let folderRevealer: FolderRevealer
+    @ObservationIgnored private let appearanceApplier: AppearanceApplier
     @ObservationIgnored private var window: CaptureWindowPresenting?
     @ObservationIgnored private var hotkeyRegistrar: GlobalHotkeyRegistering?
     @ObservationIgnored private var settingsWindow: SettingsWindowPresenting?
@@ -29,11 +30,13 @@ public final class AppEnvironment {
         preferences: Preferences,
         store: StashStore,
         directoryPicker: @escaping DirectoryPicker,
-        folderRevealer: @escaping FolderRevealer
+        folderRevealer: @escaping FolderRevealer,
+        appearanceApplier: @escaping AppearanceApplier = { _ in }
     ) {
         self.preferences = preferences
         self.directoryPicker = directoryPicker
         self.folderRevealer = folderRevealer
+        self.appearanceApplier = appearanceApplier
         // Until a folder is configured the session points at a placeholder;
         // `save()` refuses to run while `hasNotesDirectory` is false, so nothing
         // is ever written there.
@@ -74,6 +77,16 @@ public final class AppEnvironment {
         return preferences.hotkey.displayString
     }
 
+    public var hotkeyKeycaps: [String] {
+        _ = preferencesRevision
+        return preferences.hotkey.keycaps
+    }
+
+    public var appearance: AppearancePreference {
+        _ = preferencesRevision
+        return preferences.appearance
+    }
+
     /// Tells observers to re-read the derived values after preferences change
     /// outside this object.
     public func refreshPreferencesDisplay() {
@@ -85,6 +98,19 @@ public final class AppEnvironment {
     public func setHotkey(_ hotkey: Hotkey) {
         preferences.hotkey = hotkey
         applyHotkey()
+    }
+
+    public func setAppearance(_ appearance: AppearancePreference) {
+        preferences.appearance = appearance
+        applyAppearance()
+        refreshPreferencesDisplay()
+    }
+
+    /// Applies the stored appearance. Called once the app has finished launching
+    /// rather than from `start()`: the environment is built before SwiftUI has
+    /// created its `NSApplication`.
+    public func applyAppearance() {
+        appearanceApplier(preferences.appearance)
     }
 
     private func applyHotkey() {
@@ -131,6 +157,7 @@ public final class AppEnvironment {
     /// adapter meant every other hide path silently dropped the draft.
     public func hideCaptureWindow() {
         try? session.suspend()
+        ui.isStashListVisible = false
         window?.hide()
     }
 
@@ -149,7 +176,6 @@ public final class AppEnvironment {
     /// the settings window is presented. Get the panel out of the way first —
     /// hiding routes through `suspend()`, so the draft is kept.
     public func showSettings() {
-        ui.isStashListVisible = false
         hideCaptureWindow()
         settingsWindow?.show()
     }
@@ -166,7 +192,8 @@ public final class AppEnvironment {
     }
 
     /// ⌘Enter / ⌘S. Guides rather than failing silently: no folder → picker,
-    /// no filename → focus the name field, and the text is never lost.
+    /// unusable filename → focus the name field, and the text is never lost. A
+    /// blank filename is fine: the session names the note.
     public func save() {
         beginAction()
 
@@ -187,13 +214,12 @@ public final class AppEnvironment {
 
         do {
             let url = try session.save()
-            ui.isStashListVisible = false
             // Before hiding, not after: once the window is gone nothing can
             // render the message, and it lingers into the next session.
             ui.inform("保存しました: \(url.lastPathComponent)")
             hideCaptureWindow()
         } catch NoteWriterError.emptyFilename {
-            ui.warn("ファイル名を入れてください")
+            ui.warn("このファイル名は使えません")
             ui.focusRequest = .filename
         } catch {
             ui.warn("保存できませんでした: \(error.localizedDescription)")
@@ -229,6 +255,52 @@ public final class AppEnvironment {
         }
     }
 
+    // MARK: - stash list
+
+    /// The highlighted row: the one last chosen, or the first when that one is
+    /// gone. Derived rather than stored so it can never point at nothing.
+    public var selectedStashID: UUID? {
+        if let chosen = ui.chosenStashID, session.stashes.contains(where: { $0.id == chosen }) {
+            return chosen
+        }
+        return session.stashes.first?.id
+    }
+
+    public func showStashList() {
+        ui.chosenStashID = nil
+        ui.isStashListVisible = true
+    }
+
+    public func toggleStashList() {
+        if ui.isStashListVisible {
+            ui.isStashListVisible = false
+        } else {
+            showStashList()
+        }
+    }
+
+    public func selectStash(_ id: UUID) {
+        ui.chosenStashID = id
+    }
+
+    public func perform(_ command: StashListCommand) {
+        switch command {
+        case .selectPrevious: moveStashSelection(by: -1)
+        case .selectNext: moveStashSelection(by: 1)
+        case .restore:
+            if let id = selectedStashID { openStash(id) }
+        case .discard:
+            if let id = selectedStashID { discardStash(id) }
+        case .close: ui.isStashListVisible = false
+        }
+    }
+
+    private func moveStashSelection(by offset: Int) {
+        let stashes = session.stashes
+        guard let current = stashes.firstIndex(where: { $0.id == selectedStashID }) else { return }
+        ui.chosenStashID = stashes[min(max(current + offset, 0), stashes.count - 1)].id
+    }
+
     // MARK: - discarding
 
     /// The last discarded stash and where it sat, so the discard can be undone.
@@ -241,17 +313,22 @@ public final class AppEnvironment {
         ui.clearMessage()
         guard let index = session.stashes.firstIndex(where: { $0.id == id }) else { return }
         let draft = session.stashes[index]
+        let wasSelected = selectedStashID == id
 
         try? session.discardStash(id)
+        // Keep the highlight where the row was, so ⌫ can be pressed again.
+        if wasSelected, !session.stashes.isEmpty {
+            ui.chosenStashID = session.stashes[min(index, session.stashes.count - 1)].id
+        }
         lastDiscarded = (draft, index)
-        ui.inform("「\(draft.displayTitle)」を破棄しました")
+        ui.inform("「\(draft.displayTitle)」を削除しました")
     }
 
     public func undoDiscardStash() {
         guard let (draft, index) = lastDiscarded else { return }
         lastDiscarded = nil
         try? session.restoreStash(draft, at: index)
-        ui.inform("破棄を取り消しました")
+        ui.inform("削除を取り消しました")
     }
 
     public func discardCurrent() {

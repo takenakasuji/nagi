@@ -42,3 +42,6 @@ public typealias DirectoryPicker = @MainActor () -> URL?
 /// Injected for the same reason as the picker: the real implementation reaches
 /// out to another app, which a test has no business doing.
 public typealias FolderRevealer = @MainActor (URL) -> Void
+
+/// Switches the whole app's appearance.
+public typealias AppearanceApplier = @MainActor (AppearancePreference) -> Void

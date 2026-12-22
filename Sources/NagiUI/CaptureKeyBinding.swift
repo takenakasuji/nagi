@@ -7,6 +7,15 @@ public enum CaptureCommand: Equatable {
     case settings
 }
 
+/// A command the open stash list performs from the keyboard.
+public enum StashListCommand: Equatable {
+    case selectPrevious
+    case selectNext
+    case restore
+    case discard
+    case close
+}
+
 /// Matches key presses to capture-window commands.
 ///
 /// These are handled at the `NSPanel` level rather than with SwiftUI's
@@ -48,6 +57,28 @@ enum CaptureKeyBinding {
         modifiers
             .intersection(.deviceIndependentFlagsMask)
             .subtracting([.capsLock, .function, .numericPad])
+    }
+
+    /// The keys the stash list answers to while it is open. Bare keys only, so
+    /// ⌘Return stays "save" with the list open.
+    static func stashListCommand(
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags
+    ) -> StashListCommand? {
+        guard significantModifiers(modifiers).isEmpty else { return nil }
+        switch keyCode {
+        case 126: return .selectPrevious
+        case 125: return .selectNext
+        case 36, 76: return .restore
+        case 51, 117: return .discard
+        case 53: return .close
+        default: return nil
+        }
+    }
+
+    /// Whether a key press would type something rather than act as a shortcut.
+    static func isPlainTyping(_ modifiers: NSEvent.ModifierFlags) -> Bool {
+        modifiers.isDisjoint(with: [.command, .control])
     }
 
     static func command(

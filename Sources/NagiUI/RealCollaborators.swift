@@ -31,6 +31,17 @@ public func revealFolderInFinder(_ url: URL) {
     NSWorkspace.shared.activateFileViewerSelecting([url])
 }
 
+/// Sets the appearance for every window at once. `nil` is AppKit's "follow the
+/// system", and it keeps following when the system changes later.
+@MainActor
+public func applyAppearanceToApp(_ appearance: AppearancePreference) {
+    NSApp.appearance = switch appearance {
+    case .system: nil
+    case .light: NSAppearance(named: .aqua)
+    case .dark: NSAppearance(named: .darkAqua)
+    }
+}
+
 extension CaptureWindowController: CaptureWindowPresenting {}
 
 extension HotkeyManager: GlobalHotkeyRegistering {}
@@ -45,7 +56,8 @@ public func makeProductionEnvironment() -> AppEnvironment {
         directoryPicker: { [weak preferences] in
             runNotesDirectoryPicker(startingAt: preferences?.notesDirectory)
         },
-        folderRevealer: revealFolderInFinder
+        folderRevealer: revealFolderInFinder,
+        appearanceApplier: applyAppearanceToApp
     )
 
     let window = CaptureWindowController(env: env)

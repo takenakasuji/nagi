@@ -25,13 +25,16 @@ public struct Hotkey: Codable, Equatable, Sendable {
 
     /// Human-readable form, e.g. `⌥Space`, using the conventional macOS
     /// modifier order (⌃⌥⇧⌘).
-    public var displayString: String {
-        var result = ""
-        if carbonModifiers & Hotkey.controlKey != 0 { result += "⌃" }
-        if carbonModifiers & Hotkey.optionKey != 0 { result += "⌥" }
-        if carbonModifiers & Hotkey.shiftKey != 0 { result += "⇧" }
-        if carbonModifiers & Hotkey.cmdKey != 0 { result += "⌘" }
-        return result + Hotkey.keyName(for: keyCode)
+    public var displayString: String { keycaps.joined() }
+
+    /// One label per physical key, for drawing as keycaps: `["⌥", "Space"]`.
+    public var keycaps: [String] {
+        var result: [String] = []
+        if carbonModifiers & Hotkey.controlKey != 0 { result.append("⌃") }
+        if carbonModifiers & Hotkey.optionKey != 0 { result.append("⌥") }
+        if carbonModifiers & Hotkey.shiftKey != 0 { result.append("⇧") }
+        if carbonModifiers & Hotkey.cmdKey != 0 { result.append("⌘") }
+        return result + [Hotkey.keyName(for: keyCode)]
     }
 
     /// Label for a virtual key code. Covers the keys people actually bind;

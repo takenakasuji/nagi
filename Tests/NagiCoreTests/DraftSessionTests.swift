@@ -4,7 +4,7 @@ import Testing
 
 /// These tests pin down the app's *behaviour* — the rules the user agreed to —
 /// independently of any SwiftUI view:
-///   * ⌘Enter saves and clears; a blank filename is refused.
+///   * ⌘Enter saves and clears; a blank filename is named automatically.
 ///   * ⌘⇧S stashes and clears.
 ///   * Esc keeps the buffer as the active draft (never discards).
 ///   * Opening a stash moves it out of the list and into the editor.
@@ -70,11 +70,27 @@ struct DraftSessionTests {
         #expect(session.store.load().activeDraft == nil)
     }
 
-    @Test("ファイル名が空なら保存せず emptyFilename を投げる")
-    func saveRefusesBlankFilename() {
+    @Test("ファイル名が空なら保存した時刻で自動命名する")
+    func saveNamesBlankFilenameAutomatically() throws {
+        let moment = Date(timeIntervalSince1970: 1_797_900_840)
+        for blank in ["", "   "] {
+            let (session, _) = makeSession()
+            session.body = "本文はある"
+            session.filename = blank
+
+            let url = try session.save(at: moment)
+
+            #expect(url.lastPathComponent == NoteWriter.automaticName(at: moment) + ".md")
+            #expect(try String(contentsOf: url, encoding: .utf8) == "本文はある")
+            #expect(session.body.isEmpty)
+        }
+    }
+
+    @Test("使えない文字だけのファイル名は、黙って付け替えずに断る")
+    func saveRefusesUnusableFilename() {
         let (session, _) = makeSession()
         session.body = "本文はある"
-        session.filename = "   "
+        session.filename = "///"
 
         #expect(throws: NoteWriterError.emptyFilename) { try session.save() }
         // The user's text must survive a refused save.

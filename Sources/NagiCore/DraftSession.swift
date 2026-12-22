@@ -65,6 +65,16 @@ public final class DraftSession {
     /// True when there is nothing in the editor worth keeping.
     public var isCurrentEmpty: Bool { currentDraft.isEmpty }
 
+    /// True when the note will be named automatically on save.
+    public var isFilenameBlank: Bool {
+        filename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// True when the body holds nothing but whitespace.
+    public var isBodyBlank: Bool {
+        body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// Empties the editor and starts a fresh buffer identity.
     private func resetBuffer() {
         filename = ""
@@ -81,11 +91,14 @@ public final class DraftSession {
 
     /// ⌘Enter — write the note to disk, then clear the editor.
     ///
-    /// Throws ``NoteWriterError/emptyFilename`` without touching the editor when
-    /// no name was given, so the user never loses text to a refused save.
+    /// A blank filename is named after `date`. Throws
+    /// ``NoteWriterError/emptyFilename`` without touching the editor when a name
+    /// *was* typed but nothing of it is usable ("///"): silently swapping in a
+    /// timestamp would discard what the user asked for.
     @discardableResult
-    public func save() throws -> URL {
-        let url = try NoteWriter.write(body: body, filename: filename, to: notesDirectory)
+    public func save(at date: Date = Date()) throws -> URL {
+        let name = isFilenameBlank ? NoteWriter.automaticName(at: date) : filename
+        let url = try NoteWriter.write(body: body, filename: name, to: notesDirectory)
         resetBuffer()
         try persist(activeDraft: nil)
         return url

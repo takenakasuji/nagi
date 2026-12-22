@@ -56,6 +56,23 @@ struct PreferencesTests {
         }
     }
 
+    @Test("外観の既定はシステム追従で、保存して読み戻せる")
+    func appearanceRoundTrips() throws {
+        try withPreferences { prefs in
+            #expect(prefs.appearance == .system)
+            for choice in [AppearancePreference.dark, .light, .system] {
+                prefs.appearance = choice
+                #expect(prefs.appearance == choice)
+            }
+        }
+    }
+
+    @Test("キーキャップは修飾キーとキーに分かれる")
+    func hotkeyKeycaps() {
+        #expect(Hotkey.defaultHotkey.keycaps == ["⌥", "Space"])
+        #expect(Hotkey(keyCode: 45, carbonModifiers: 256 | 512).keycaps == ["⇧", "⌘", "N"])
+    }
+
     @Test("ファンクションキーの表示名")
     func functionKeyNames() {
         #expect(Hotkey.keyName(for: 122) == "F1")
