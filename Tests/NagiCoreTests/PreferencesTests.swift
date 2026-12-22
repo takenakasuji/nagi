@@ -67,55 +67,92 @@ struct PreferencesTests {
         }
     }
 
+    @Test("言語の既定はシステム追従で、保存して読み戻せる")
+    func languageRoundTrips() throws {
+        try withPreferences { prefs in
+            #expect(prefs.language == .system)
+            for choice in [LanguagePreference.english, .japanese, .system] {
+                prefs.language = choice
+                #expect(prefs.language == choice)
+            }
+        }
+    }
+
+    @Test("システム追従は、優先言語のうち対応する最初のもの。なければ英語")
+    func systemLanguageResolution() {
+        func resolve(_ languages: [String]) -> AppLanguage {
+            LanguagePreference.system.resolved(preferredLanguages: languages)
+        }
+        #expect(resolve(["ja-JP", "en-US"]) == .japanese)
+        #expect(resolve(["en-GB", "ja-JP"]) == .english)
+        #expect(resolve(["fr-FR", "ja-JP"]) == .japanese)
+        #expect(resolve(["fr-FR"]) == .english)
+        #expect(resolve([]) == .english)
+        // "jam"（ジャマイカ・クレオール語）は前方一致だと日本語に化ける
+        #expect(resolve(["jam-JM"]) == .english)
+    }
+
+    @Test("言語を選んだら、システムの言語に関係なくそれになる")
+    func explicitLanguageWins() {
+        #expect(LanguagePreference.english.resolved(preferredLanguages: ["ja-JP"]) == .english)
+        #expect(LanguagePreference.japanese.resolved(preferredLanguages: ["en-US"]) == .japanese)
+    }
+
+    @Test("テンキーの表示名は言語に従う")
+    func keypadNamesFollowLanguage() {
+        #expect(Hotkey.keyName(for: 82, in: .english) == "Keypad 0")
+        #expect(Hotkey(keyCode: 76, carbonModifiers: 256).displayString(in: .english) == "⌘Keypad Enter")
+    }
+
     @Test("キーキャップは修飾キーとキーに分かれる")
     func hotkeyKeycaps() {
-        #expect(Hotkey.defaultHotkey.keycaps == ["⌥", "Space"])
-        #expect(Hotkey(keyCode: 45, carbonModifiers: 256 | 512).keycaps == ["⇧", "⌘", "N"])
+        #expect(Hotkey.defaultHotkey.keycaps(in: .japanese) == ["⌥", "Space"])
+        #expect(Hotkey(keyCode: 45, carbonModifiers: 256 | 512).keycaps(in: .japanese) == ["⇧", "⌘", "N"])
     }
 
     @Test("ファンクションキーの表示名")
     func functionKeyNames() {
-        #expect(Hotkey.keyName(for: 122) == "F1")
-        #expect(Hotkey.keyName(for: 111) == "F12")
-        #expect(Hotkey.keyName(for: 106) == "F16")
-        #expect(Hotkey.keyName(for: 90) == "F20")
+        #expect(Hotkey.keyName(for: 122, in: .japanese) == "F1")
+        #expect(Hotkey.keyName(for: 111, in: .japanese) == "F12")
+        #expect(Hotkey.keyName(for: 106, in: .japanese) == "F16")
+        #expect(Hotkey.keyName(for: 90, in: .japanese) == "F20")
     }
 
     @Test("矢印・編集キーの表示名")
     func navigationKeyNames() {
-        #expect(Hotkey.keyName(for: 123) == "←")
-        #expect(Hotkey.keyName(for: 126) == "↑")
-        #expect(Hotkey.keyName(for: 51) == "Delete")
-        #expect(Hotkey.keyName(for: 115) == "Home")
-        #expect(Hotkey.keyName(for: 121) == "PageDown")
+        #expect(Hotkey.keyName(for: 123, in: .japanese) == "←")
+        #expect(Hotkey.keyName(for: 126, in: .japanese) == "↑")
+        #expect(Hotkey.keyName(for: 51, in: .japanese) == "Delete")
+        #expect(Hotkey.keyName(for: 115, in: .japanese) == "Home")
+        #expect(Hotkey.keyName(for: 121, in: .japanese) == "PageDown")
     }
 
     @Test("テンキーの表示名")
     func keypadKeyNames() {
-        #expect(Hotkey.keyName(for: 82) == "テンキー0")
-        #expect(Hotkey.keyName(for: 92) == "テンキー9")
-        #expect(Hotkey.keyName(for: 76) == "テンキーEnter")
-        #expect(Hotkey.keyName(for: 75) == "テンキー/")
+        #expect(Hotkey.keyName(for: 82, in: .japanese) == "テンキー0")
+        #expect(Hotkey.keyName(for: 92, in: .japanese) == "テンキー9")
+        #expect(Hotkey.keyName(for: 76, in: .japanese) == "テンキーEnter")
+        #expect(Hotkey.keyName(for: 75, in: .japanese) == "テンキー/")
     }
 
     @Test("記号キーの表示名")
     func punctuationKeyNames() {
-        #expect(Hotkey.keyName(for: 43) == ",")
-        #expect(Hotkey.keyName(for: 47) == ".")
-        #expect(Hotkey.keyName(for: 27) == "-")
+        #expect(Hotkey.keyName(for: 43, in: .japanese) == ",")
+        #expect(Hotkey.keyName(for: 47, in: .japanese) == ".")
+        #expect(Hotkey.keyName(for: 27, in: .japanese) == "-")
     }
 
     @Test("未知のキーコードでも空にはならない")
     func unknownKeyStillRenders() {
-        #expect(Hotkey.keyName(for: 9999) == "Key9999")
+        #expect(Hotkey.keyName(for: 9999, in: .japanese) == "Key9999")
     }
 
     @Test("ホットキーの表示文字列が読める形になる")
     func hotkeyDisplayString() {
-        #expect(Hotkey(keyCode: 49, carbonModifiers: 2048).displayString == "⌥Space")
-        #expect(Hotkey(keyCode: 45, carbonModifiers: 256).displayString == "⌘N")
+        #expect(Hotkey(keyCode: 49, carbonModifiers: 2048).displayString(in: .japanese) == "⌥Space")
+        #expect(Hotkey(keyCode: 45, carbonModifiers: 256).displayString(in: .japanese) == "⌘N")
         // Modifiers are shown in the conventional macOS order: ⌃⌥⇧⌘
-        #expect(Hotkey(keyCode: 49, carbonModifiers: 256 | 2048 | 512 | 4096).displayString
+        #expect(Hotkey(keyCode: 49, carbonModifiers: 256 | 2048 | 512 | 4096).displayString(in: .japanese)
                 == "⌃⌥⇧⌘Space")
     }
 }

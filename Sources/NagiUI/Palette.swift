@@ -35,7 +35,6 @@ enum Palette {
     static let separator = ink(0.07)
     static let windowBorder = ink(0.10)
     static let popoverBorder = ink(0.12)
-    static let tagBorder = ink(0.18)
     static let controlBorder = ink(0.12)
     static let groupBorder = ink(0.06)
     static let selection = ink(0.08)

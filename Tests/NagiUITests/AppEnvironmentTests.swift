@@ -89,7 +89,8 @@ private struct Harness {
             store: StashStore(fileURL: scratch.appendingPathComponent("state.json")),
             directoryPicker: { picked },
             folderRevealer: { recorder.revealed.append($0) },
-            appearanceApplier: { appearanceRecorder.applied.append($0) }
+            appearanceApplier: { appearanceRecorder.applied.append($0) },
+            preferredLanguages: { ["ja-JP"] }
         )
         env.start(window: window, hotkey: hotkey, settings: settings)
     }
@@ -655,6 +656,54 @@ struct AppEnvironmentTests {
         h.env.applyAppearance()
 
         #expect(h.appearance.applied == [.light])
+    }
+
+    // MARK: - language
+
+    @Test("言語を選ぶと保存され、知らせも画面の文言もその言語になる")
+    func settingLanguageSwitchesStrings() {
+        let h = Harness()
+        defer { h.cleanUp() }
+        #expect(h.env.strings.language == .japanese)
+
+        h.env.setLanguage(.english)
+        h.env.stash()
+
+        #expect(h.env.preferences.language == .english)
+        #expect(h.env.strings.save == "Save")
+        #expect(h.env.ui.message?.text == "Nothing to stash")
+    }
+
+    @Test("削除の知らせは本文の 1 行目、なければファイル名でメモを指す")
+    func discardMessageNamesTheNote() throws {
+        let h = Harness()
+        defer { h.cleanUp() }
+        h.env.session.filename = "名前だけ"
+        try h.env.session.stash()
+        h.env.discardStash(h.env.session.stashes[0].id)
+        #expect(h.env.ui.message?.text == "「名前だけ」を削除しました")
+    }
+
+    @Test("英語の文言に日本語が残っていない")
+    func englishStringsContainNoJapanese() {
+        let strings = Strings(language: .english)
+        let now = Date()
+        let table = Mirror(reflecting: StringTable()).children.compactMap { $0.value as? Localized }
+        let samples = table.map { $0(.english) } + [
+            strings.relativeTime(from: now - 7200, to: now),
+            strings.relativeTime(from: now - 86400, to: now),
+            strings.didSave("a"), strings.saveFailed("a"), strings.stashFailed("a"),
+            strings.settingFailed("a"), strings.didDelete("a"), strings.deleteNote("a"),
+            strings.restoreNote("a"), strings.destinationLabel("a"), strings.didSetDestination("a"),
+            strings.changeDestination("a"), strings.stashedCount(1), strings.stashedCount(2),
+            strings.hotkeyTaken("a"), strings.hotkeyLabel("a"),
+            strings.hotkeyIntroduction("a"), strings.menuNewNote("a"),
+        ]
+        #expect(samples.count > 50)
+        for text in samples {
+            #expect(!text.isEmpty)
+            #expect(text.unicodeScalars.allSatisfy { !(0x3000...0x9FFF).contains($0.value) }, "\(text)")
+        }
     }
 
     // MARK: - stash list

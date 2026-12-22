@@ -14,13 +14,15 @@ public struct SettingsView: View {
     }
 
     @State private var isRecordingHotkey = false
-    @State private var hotkeyHint: String?
+    @State private var isMissingModifier = false
     @State private var launchesAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginItemError: String?
 
+    private var strings: Strings { env.strings }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("設定")
+            Text(strings.settings)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.textPrimary.ui)
                 .frame(maxWidth: .infinity)
@@ -29,18 +31,18 @@ public struct SettingsView: View {
             Hairline()
 
             VStack(spacing: 0) {
-                SettingsRow("保存先", detail: "Obsidian の Vault や Claude Code の作業フォルダなど") {
+                SettingsRow(strings.destination, detail: strings.destinationDetail) {
                     directoryButton
                 }
                 rowSeparator
                 SettingsRow(
-                    "呼び出しホットキー",
-                    detail: hotkeyHint ?? "クリックして新しいキーを入力",
-                    isWarning: hotkeyHint != nil
+                    strings.hotkey,
+                    detail: isMissingModifier ? strings.hotkeyNeedsModifier : strings.hotkeyDetail,
+                    isWarning: isMissingModifier
                 ) {
                     HotkeyRecorder(
                         isRecording: $isRecordingHotkey,
-                        hint: $hotkeyHint,
+                        isMissingModifier: $isMissingModifier,
                         keycaps: env.hotkeyKeycaps,
                         onCapture: { env.setHotkey($0) }
                     )
@@ -51,19 +53,44 @@ public struct SettingsView: View {
                             .frame(width: 30, height: 30)
                     }
                     .buttonStyle(QuietButtonStyle())
-                    .help("既定に戻す")
-                    .accessibilityLabel("既定に戻す")
+                    .help(strings.resetToDefault)
+                    .accessibilityLabel(strings.resetToDefault)
                 }
                 rowSeparator
-                SettingsRow("外観") {
-                    AppearancePicker(selection: Binding(
-                        get: { env.appearance },
-                        set: { env.setAppearance($0) }
-                    ))
+                SettingsRow(strings.appearance) {
+                    SegmentedPicker(
+                        label: strings.appearance,
+                        options: [
+                            (AppearancePreference.system, strings.system),
+                            (.light, strings.light),
+                            (.dark, strings.dark),
+                        ],
+                        selection: Binding(
+                            get: { env.appearance },
+                            set: { env.setAppearance($0) }
+                        )
+                    )
                 }
                 rowSeparator
-                SettingsRow("ログイン時に起動", detail: loginItemError, isWarning: true) {
-                    Toggle("ログイン時に起動", isOn: $launchesAtLogin)
+                SettingsRow(strings.languageTitle) {
+                    SegmentedPicker(
+                        label: strings.languageTitle,
+                        // Each language in its own words, so it can be found from
+                        // the other one.
+                        options: [
+                            (LanguagePreference.system, strings.system),
+                            (.japanese, "日本語"),
+                            (.english, "English"),
+                        ],
+                        selection: Binding(
+                            get: { env.language },
+                            set: { env.setLanguage($0) }
+                        )
+                    )
+                }
+                rowSeparator
+                SettingsRow(strings.launchAtLogin, detail: loginItemError.map(strings.settingFailed), isWarning: true) {
+                    Toggle(strings.launchAtLogin, isOn: $launchesAtLogin)
                         .labelsHidden()
                         .toggleStyle(AccentToggleStyle())
                         .onChange(of: launchesAtLogin) { _, enabled in
@@ -80,7 +107,7 @@ public struct SettingsView: View {
             .padding(.horizontal, 20)
             .padding(.top, 20)
 
-            Text("変更はすぐに反映されます")
+            Text(strings.appliedImmediately)
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.textSecondary.ui)
                 .padding(.horizontal, 36)
@@ -115,8 +142,8 @@ public struct SettingsView: View {
         }
         .buttonStyle(QuietButtonStyle())
         .help(env.notesDirectoryDisplay)
-        .accessibilityLabel("保存先 \(env.notesDirectoryDisplay)")
-        .accessibilityHint("保存先フォルダを変更します")
+        .accessibilityLabel(strings.destinationLabel(env.notesDirectoryDisplay))
+        .accessibilityHint(strings.changeFolderHint)
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
@@ -130,7 +157,7 @@ public struct SettingsView: View {
         } catch {
             // Registration fails for an unsigned or non-/Applications build;
             // report it rather than silently flipping the switch back.
-            loginItemError = "設定できませんでした: \(error.localizedDescription)"
+            loginItemError = error.localizedDescription
             launchesAtLogin = SMAppService.mainApp.status == .enabled
         }
     }
@@ -143,6 +170,8 @@ private struct SettingsRow<Control: View>: View {
     let detail: String?
     let isWarning: Bool
     let control: Control
+
+    @Environment(AppEnvironment.self) private var env
 
     init(
         _ title: String,
@@ -167,7 +196,7 @@ private struct SettingsRow<Control: View>: View {
                         if isWarning {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(Palette.warning.ui)
-                                .accessibilityLabel("警告")
+                                .accessibilityLabel(env.strings.warning)
                         }
                         Text(detail)
                             .foregroundStyle(Palette.textSecondary.ui)
@@ -197,17 +226,19 @@ private extension View {
     }
 }
 
-/// System / light / dark. Hand-drawn because the native segmented control takes
+/// One choice out of a few. Hand-drawn because the native segmented control takes
 /// its colours from the system accent.
-private struct AppearancePicker: View {
-    @Binding var selection: AppearancePreference
+private struct SegmentedPicker<Option: Hashable>: View {
+    let label: String
+    let options: [(value: Option, title: String)]
+    @Binding var selection: Option
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(AppearancePreference.allCases, id: \.self) { option in
-                let isSelected = option == selection
-                Button { selection = option } label: {
-                    Text(Self.title(option))
+            ForEach(options, id: \.value) { option in
+                let isSelected = option.value == selection
+                Button { selection = option.value } label: {
+                    Text(option.title)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? Palette.textPrimary.ui : Palette.textSecondary.ui)
                         .padding(.horizontal, 12)
@@ -229,15 +260,7 @@ private struct AppearancePicker: View {
         .background(Palette.disabledFill.ui, in: RoundedRectangle(cornerRadius: 8))
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("外観")
-    }
-
-    private static func title(_ option: AppearancePreference) -> String {
-        switch option {
-        case .system: "システム"
-        case .light: "ライト"
-        case .dark: "ダーク"
-        }
+        .accessibilityLabel(label)
     }
 }
 
@@ -245,11 +268,12 @@ private struct AppearancePicker: View {
 /// armed, using a local monitor so the keystroke never reaches the text system.
 private struct HotkeyRecorder: View {
     @Binding var isRecording: Bool
-    /// Why the last key press was refused, shown by the row this sits in.
-    @Binding var hint: String?
+    /// Whether the last key press was refused for lack of a modifier, shown by the row this sits in.
+    @Binding var isMissingModifier: Bool
     let keycaps: [String]
     let onCapture: (Hotkey) -> Void
 
+    @Environment(AppEnvironment.self) private var env
     @State private var monitor: Any?
     /// The window that was key when recording started. Events aimed anywhere
     /// else are left alone — see `startMonitor`.
@@ -259,7 +283,7 @@ private struct HotkeyRecorder: View {
         Button { isRecording.toggle() } label: {
             HStack(spacing: 4) {
                 if isRecording {
-                    Text("キーを押してください…")
+                    Text(env.strings.pressKeys)
                         .foregroundStyle(Palette.textSecondary.ui)
                         .padding(.horizontal, 5)
                 } else {
@@ -277,7 +301,7 @@ private struct HotkeyRecorder: View {
             .settingsControl(horizontalPadding: 6)
         }
         .buttonStyle(QuietButtonStyle())
-        .accessibilityLabel(isRecording ? "キーを押してください" : "ホットキー \(keycaps.joined())")
+        .accessibilityLabel(isRecording ? env.strings.pressKeys : env.strings.hotkeyLabel(keycaps.joined()))
         .onChange(of: isRecording) { _, recording in
             if recording { startMonitor() } else { stopMonitor() }
         }
@@ -285,7 +309,7 @@ private struct HotkeyRecorder: View {
     }
 
     private func startMonitor() {
-        hint = nil
+        isMissingModifier = false
         armedWindow = NSApp.keyWindow
 
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -307,7 +331,7 @@ private struct HotkeyRecorder: View {
 
             let carbon = Self.carbonModifiers(from: event.modifierFlags)
             guard carbon != 0 else {
-                hint = "修飾キーが必要です"
+                isMissingModifier = true
                 return nil  // swallow, stay armed
             }
 
@@ -321,7 +345,7 @@ private struct HotkeyRecorder: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         armedWindow = nil
-        hint = nil
+        isMissingModifier = false
     }
 
     private static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {

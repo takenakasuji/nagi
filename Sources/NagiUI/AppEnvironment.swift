@@ -18,6 +18,7 @@ public final class AppEnvironment {
     @ObservationIgnored private let directoryPicker: DirectoryPicker
     @ObservationIgnored private let folderRevealer: FolderRevealer
     @ObservationIgnored private let appearanceApplier: AppearanceApplier
+    @ObservationIgnored private let preferredLanguages: () -> [String]
     @ObservationIgnored private var window: CaptureWindowPresenting?
     @ObservationIgnored private var hotkeyRegistrar: GlobalHotkeyRegistering?
     @ObservationIgnored private var settingsWindow: SettingsWindowPresenting?
@@ -31,12 +32,14 @@ public final class AppEnvironment {
         store: StashStore,
         directoryPicker: @escaping DirectoryPicker,
         folderRevealer: @escaping FolderRevealer,
-        appearanceApplier: @escaping AppearanceApplier = { _ in }
+        appearanceApplier: @escaping AppearanceApplier = { _ in },
+        preferredLanguages: @escaping () -> [String] = { Locale.preferredLanguages }
     ) {
         self.preferences = preferences
         self.directoryPicker = directoryPicker
         self.folderRevealer = folderRevealer
         self.appearanceApplier = appearanceApplier
+        self.preferredLanguages = preferredLanguages
         // Until a folder is configured the session points at a placeholder;
         // `save()` refuses to run while `hasNotesDirectory` is false, so nothing
         // is ever written there.
@@ -68,23 +71,33 @@ public final class AppEnvironment {
 
     public var notesDirectoryDisplay: String {
         _ = preferencesRevision
-        guard let dir = preferences.notesDirectory else { return "未設定" }
+        guard let dir = preferences.notesDirectory else { return strings.notSet }
         return (dir.path as NSString).abbreviatingWithTildeInPath
     }
 
     public var hotkeyDisplay: String {
         _ = preferencesRevision
-        return preferences.hotkey.displayString
+        return preferences.hotkey.displayString(in: strings.language)
     }
 
     public var hotkeyKeycaps: [String] {
         _ = preferencesRevision
-        return preferences.hotkey.keycaps
+        return preferences.hotkey.keycaps(in: strings.language)
     }
 
     public var appearance: AppearancePreference {
         _ = preferencesRevision
         return preferences.appearance
+    }
+
+    public var language: LanguagePreference {
+        _ = preferencesRevision
+        return preferences.language
+    }
+
+    /// The interface text in the current language.
+    var strings: Strings {
+        Strings(language: language.resolved(preferredLanguages: preferredLanguages()))
     }
 
     /// Tells observers to re-read the derived values after preferences change
@@ -106,6 +119,11 @@ public final class AppEnvironment {
         refreshPreferencesDisplay()
     }
 
+    public func setLanguage(_ language: LanguagePreference) {
+        preferences.language = language
+        refreshPreferencesDisplay()
+    }
+
     /// Applies the stored appearance. Called once the app has finished launching
     /// rather than from `start()`: the environment is built before SwiftUI has
     /// created its `NSApplication`.
@@ -116,7 +134,7 @@ public final class AppEnvironment {
     private func applyHotkey() {
         let hotkey = preferences.hotkey
         if let hotkeyRegistrar, !hotkeyRegistrar.register(hotkey) {
-            ui.warn("ホットキー \(hotkey.displayString) は他のアプリが使用中です")
+            ui.warn(strings.hotkeyTaken(hotkey.displayString(in: strings.language)))
         }
         refreshPreferencesDisplay()
     }
@@ -129,7 +147,7 @@ public final class AppEnvironment {
         preferences.notesDirectory = url
         session.notesDirectory = url
         refreshPreferencesDisplay()
-        ui.inform("保存先: \((url.path as NSString).abbreviatingWithTildeInPath)")
+        ui.inform(strings.didSetDestination((url.path as NSString).abbreviatingWithTildeInPath))
     }
 
     /// Shows the notes folder in Finder — the next step of the workflow this app
@@ -137,6 +155,11 @@ public final class AppEnvironment {
     public func revealNotesDirectory() {
         guard let url = preferences.notesDirectory else { return }
         folderRevealer(url)
+    }
+
+    /// First run: names the hotkey, which nothing else on screen reveals.
+    public func introduceHotkey() {
+        ui.inform(strings.hotkeyIntroduction(hotkeyDisplay))
     }
 
     // MARK: - window
@@ -203,12 +226,12 @@ public final class AppEnvironment {
             // they could see.
             chooseNotesDirectory()
             guard hasNotesDirectory else {
-                ui.warn("先に保存先フォルダを選んでください")
+                ui.warn(strings.chooseFolderFirst)
                 return
             }
         }
         guard !session.isCurrentEmpty else {
-            ui.warn("メモが空です")
+            ui.warn(strings.noteIsEmpty)
             return
         }
 
@@ -216,13 +239,13 @@ public final class AppEnvironment {
             let url = try session.save()
             // Before hiding, not after: once the window is gone nothing can
             // render the message, and it lingers into the next session.
-            ui.inform("保存しました: \(url.lastPathComponent)")
+            ui.inform(strings.didSave(url.lastPathComponent))
             hideCaptureWindow()
         } catch NoteWriterError.emptyFilename {
-            ui.warn("このファイル名は使えません")
+            ui.warn(strings.unusableFilename)
             ui.focusRequest = .filename
         } catch {
-            ui.warn("保存できませんでした: \(error.localizedDescription)")
+            ui.warn(strings.saveFailed(error.localizedDescription))
         }
     }
 
@@ -230,15 +253,15 @@ public final class AppEnvironment {
     public func stash() {
         beginAction()
         guard !session.isCurrentEmpty else {
-            ui.warn("退避するものがありません")
+            ui.warn(strings.nothingToStash)
             return
         }
         do {
             try session.stash()
-            ui.inform("退避しました")
+            ui.inform(strings.didStash)
             ui.focusRequest = .body
         } catch {
-            ui.warn("退避できませんでした: \(error.localizedDescription)")
+            ui.warn(strings.stashFailed(error.localizedDescription))
         }
     }
 
@@ -251,7 +274,7 @@ public final class AppEnvironment {
         ui.isStashListVisible = false
         ui.focusRequest = .body
         if hadWorkInProgress {
-            ui.inform("編集中のメモは退避しました")
+            ui.inform(strings.didStashCurrent)
         }
     }
 
@@ -321,14 +344,16 @@ public final class AppEnvironment {
             ui.chosenStashID = session.stashes[min(index, session.stashes.count - 1)].id
         }
         lastDiscarded = (draft, index)
-        ui.inform("「\(draft.displayTitle)」を削除しました")
+        ui.inform(strings.didDelete(
+            draft.firstBodyLine ?? draft.trimmedFilename ?? strings.emptyNote
+        ))
     }
 
     public func undoDiscardStash() {
         guard let (draft, index) = lastDiscarded else { return }
         lastDiscarded = nil
         try? session.restoreStash(draft, at: index)
-        ui.inform("削除を取り消しました")
+        ui.inform(strings.didUndoDelete)
     }
 
     public func discardCurrent() {
@@ -347,7 +372,7 @@ public final class AppEnvironment {
         showCaptureWindow()
         // After showing: showCaptureWindow() clears stale feedback.
         if hadWorkInProgress {
-            ui.inform("編集中のメモは退避しました")
+            ui.inform(strings.didStashCurrent)
         }
     }
 }

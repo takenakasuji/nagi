@@ -13,6 +13,16 @@
 	<!-- AppIcon.icns, drawn by scripts/make-icon.swift from the site's mark. -->
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
+	<!-- What the interface is translated into (Strings.swift). There are no .lproj
+	     folders to infer it from; this is what lets System Settings offer a
+	     per-app language and puts system panels in the matching one. -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

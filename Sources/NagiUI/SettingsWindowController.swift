@@ -44,6 +44,8 @@ public final class SettingsWindowController: SettingsWindowPresenting {
     public func show() {
         let window = window ?? makeWindow()
         self.window = window
+        // The language may have changed since the window was made.
+        window.title = env.strings.settings
 
         if !window.isVisible {
             window.center()
@@ -65,9 +67,8 @@ public final class SettingsWindowController: SettingsWindowPresenting {
             backing: .buffered,
             defer: false
         )
-        // Still set for the window menu and VoiceOver, but drawn by `SettingsView`:
-        // where the system puts a title differs between macOS versions.
-        window.title = "設定"
+        // `show()` sets the title for VoiceOver, but `SettingsView` draws it: where
+        // the system puts a title differs between macOS versions.
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Palette.windowBackground

@@ -6,14 +6,14 @@ import NagiCore
 /// Kept here as a thin adapter so `AppEnvironment` never touches AppKit modals
 /// directly and stays testable.
 @MainActor
-public func runNotesDirectoryPicker(startingAt current: URL?) -> URL? {
+func runNotesDirectoryPicker(startingAt current: URL?, strings: Strings) -> URL? {
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.allowsMultipleSelection = false
     panel.canCreateDirectories = true
-    panel.prompt = "選択"
-    panel.message = "メモを保存するフォルダを選んでください"
+    panel.prompt = strings.choose
+    panel.message = strings.chooseFolderMessage
     panel.directoryURL = current
 
     // An accessory app must activate itself or the panel opens behind.
@@ -53,8 +53,13 @@ public func makeProductionEnvironment() -> AppEnvironment {
     let env = AppEnvironment(
         preferences: preferences,
         store: .defaultStore(),
-        directoryPicker: { [weak preferences] in
-            runNotesDirectoryPicker(startingAt: preferences?.notesDirectory)
+        directoryPicker: {
+            runNotesDirectoryPicker(
+                startingAt: preferences.notesDirectory,
+                strings: Strings(language: preferences.language.resolved(
+                    preferredLanguages: Locale.preferredLanguages
+                ))
+            )
         },
         folderRevealer: revealFolderInFinder,
         appearanceApplier: applyAppearanceToApp

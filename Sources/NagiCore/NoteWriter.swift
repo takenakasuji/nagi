@@ -62,9 +62,7 @@ public enum NoteWriter {
     /// The name given to a note the user did not name: `nagi-YYYYMMDD-HHmmss`,
     /// without the extension. Collisions are ``write(body:filename:to:)``'s job.
     ///
-    /// The single source of the naming rule — the editor's live preview and the
-    /// save both call it, so what is shown and what is written cannot drift. The
-    /// calendar is pinned to Gregorian: with a Japanese-era system calendar,
+    /// The calendar is pinned to Gregorian: with a Japanese-era system calendar,
     /// `.current` would put the era year in the filename.
     public static func automaticName(at date: Date, timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)

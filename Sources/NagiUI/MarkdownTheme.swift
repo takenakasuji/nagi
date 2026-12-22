@@ -11,11 +11,10 @@ enum MarkdownTheme {
     private static let headingFont = NSFont.systemFont(ofSize: 15, weight: .bold)
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
 
-    /// 15pt at 1.8. Fixed rather than a multiple: a multiple scales whichever
+    /// 15pt at 1.6. Fixed rather than a multiple: a multiple scales whichever
     /// font a glyph fell back to, so lines would change height as Japanese,
     /// Latin and code mix.
-    nonisolated static let lineHeight: CGFloat = 27
-    static let paragraphSpacing: CGFloat = 6
+    nonisolated static let lineHeight: CGFloat = 24
 
     /// The text system puts a taller line's slack above the glyphs. Raising the
     /// baseline by half of it centres the text in its line.
@@ -26,7 +25,6 @@ enum MarkdownTheme {
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = lineHeight
         style.maximumLineHeight = lineHeight
-        style.paragraphSpacing = paragraphSpacing
         return style
     }()
 
@@ -77,7 +75,7 @@ extension NSAttributedString.Key {
 
 /// Draws the rounded surface behind inline code.
 final class MarkdownLayoutManager: NSLayoutManager {
-    private static let height: CGFloat = 21
+    private static let height: CGFloat = 20
     private static let radius: CGFloat = 4
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
@@ -99,11 +97,9 @@ final class MarkdownLayoutManager: NSLayoutManager {
                 withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
                 in: container
             ) { rect, _ in
-                // The rect may include the paragraph spacing below the line, so
-                // centre on the line height rather than on the rect.
                 let box = NSRect(
                     x: rect.minX + origin.x,
-                    y: rect.minY + origin.y + (MarkdownTheme.lineHeight - Self.height) / 2,
+                    y: rect.minY + origin.y + (rect.height - Self.height) / 2,
                     width: rect.width,
                     height: Self.height
                 )

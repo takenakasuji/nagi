@@ -11,6 +11,8 @@ struct StashListView: View {
 
     @Environment(AppEnvironment.self) private var env
 
+    private var strings: Strings { env.strings }
+
     /// Where the pointer was when a hover last chose a row. Scrolling to follow
     /// the arrow keys slides rows under a pointer that has not moved, and that
     /// must not take the selection back.
@@ -18,7 +20,7 @@ struct StashListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("退避中のメモ")
+            Text(strings.stashedNotes)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Palette.textSecondary.ui)
                 .padding(.horizontal, 10)
@@ -48,13 +50,13 @@ struct StashListView: View {
         .compositingGroup()
         .shadow(color: .black.opacity(0.28), radius: 16, y: 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("退避中のメモ")
+        .accessibilityLabel(strings.stashedNotes)
     }
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("退避中のメモはありません")
-            Text("⌘⇧S で書きかけを退避できます")
+            Text(strings.noStashedNotes)
+            Text(strings.howToStash)
         }
         .font(.system(size: 12))
         .foregroundStyle(Palette.textSecondary.ui)
@@ -76,6 +78,7 @@ struct StashListView: View {
             ForEach(session.stashes) { draft in
                 StashRow(
                     draft: draft,
+                    strings: strings,
                     isSelected: draft.id == env.selectedStashID,
                     onOpen: { env.openStash(draft.id) },
                     onDiscard: { env.discardStash(draft.id) }
@@ -93,10 +96,10 @@ struct StashListView: View {
 
     private var keyHints: some View {
         HStack(spacing: 15) {
-            Text("\(Image(systemName: "arrow.up"))\(Image(systemName: "arrow.down")) 選択")
-            Text("\(Image(systemName: "return")) 戻す")
-            Text("\(Image(systemName: "delete.left")) 削除")
-            Text("esc 閉じる")
+            Text("\(Image(systemName: "arrow.up"))\(Image(systemName: "arrow.down")) \(strings.select)")
+            Text("\(Image(systemName: "return")) \(strings.restore)")
+            Text("\(Image(systemName: "delete.left")) \(strings.delete)")
+            Text("esc \(strings.close)")
         }
         .font(.system(size: 11))
         .foregroundStyle(Palette.textSecondary.ui)
@@ -109,9 +112,12 @@ struct StashListView: View {
 
 private struct StashRow: View {
     let draft: Draft
+    let strings: Strings
     let isSelected: Bool
     let onOpen: () -> Void
     let onDiscard: () -> Void
+
+    private var title: String { draft.trimmedFilename ?? strings.untitled }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -120,16 +126,14 @@ private struct StashRow: View {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(draft.listTitle)
+                        Text(title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Palette.textPrimary.ui)
-                        Text(Self.relativeFormatter.localizedString(
-                            for: draft.updatedAt, relativeTo: Date()
-                        ))
+                        Text(strings.relativeTime(from: draft.updatedAt, to: Date()))
                         .font(.system(size: 11))
                         .fixedSize()
                     }
-                    Text(draft.listPreview)
+                    Text(draft.firstBodyLine ?? strings.noBody)
                         .font(.system(size: 12))
                 }
                 .foregroundStyle(Palette.textSecondary.ui)
@@ -139,7 +143,7 @@ private struct StashRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityAction(named: "削除", onDiscard)
+            .accessibilityAction(named: strings.delete, onDiscard)
 
             if isSelected {
                 Button(role: .destructive, action: onDiscard) {
@@ -149,19 +153,19 @@ private struct StashRow: View {
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(QuietButtonStyle())
-                .help("削除 ⌫")
-                .accessibilityLabel("「\(draft.listTitle)」を削除")
+                .help(strings.delete + " ⌫")
+                .accessibilityLabel(strings.deleteNote(title))
 
                 Button(action: onOpen) {
                     HStack(spacing: 6) {
-                        Text("戻す").font(.system(size: 12, weight: .semibold))
+                        Text(strings.restore).font(.system(size: 12, weight: .semibold))
                         Text("↩").font(.system(size: 11)).opacity(0.75)
                     }
                     .fixedSize()
                 }
                 .buttonStyle(AccentButtonStyle(height: 26, horizontalPadding: 9))
-                .help("エディタに戻す ↩")
-                .accessibilityLabel("「\(draft.listTitle)」を戻す")
+                .help(strings.restoreHelp)
+                .accessibilityLabel(strings.restoreNote(title))
             }
         }
         .padding(.vertical, 8)
@@ -171,17 +175,8 @@ private struct StashRow: View {
             in: RoundedRectangle(cornerRadius: 8)
         )
         .contextMenu {
-            Button("戻す", action: onOpen)
-            Button("削除", role: .destructive, action: onDiscard)
+            Button(strings.restore, action: onOpen)
+            Button(strings.delete, role: .destructive, action: onDiscard)
         }
     }
-
-    private static let relativeFormatter: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.unitsStyle = .full
-        // "昨日" rather than "1 日前".
-        formatter.dateTimeStyle = .named
-        return formatter
-    }()
 }

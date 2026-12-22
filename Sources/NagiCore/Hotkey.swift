@@ -25,21 +25,27 @@ public struct Hotkey: Codable, Equatable, Sendable {
 
     /// Human-readable form, e.g. `⌥Space`, using the conventional macOS
     /// modifier order (⌃⌥⇧⌘).
-    public var displayString: String { keycaps.joined() }
+    public func displayString(in language: AppLanguage) -> String {
+        keycaps(in: language).joined()
+    }
 
     /// One label per physical key, for drawing as keycaps: `["⌥", "Space"]`.
-    public var keycaps: [String] {
+    public func keycaps(in language: AppLanguage) -> [String] {
         var result: [String] = []
         if carbonModifiers & Hotkey.controlKey != 0 { result.append("⌃") }
         if carbonModifiers & Hotkey.optionKey != 0 { result.append("⌥") }
         if carbonModifiers & Hotkey.shiftKey != 0 { result.append("⇧") }
         if carbonModifiers & Hotkey.cmdKey != 0 { result.append("⌘") }
-        return result + [Hotkey.keyName(for: keyCode)]
+        return result + [Hotkey.keyName(for: keyCode, in: language)]
     }
 
     /// Label for a virtual key code. Covers the keys people actually bind;
     /// anything else falls back to the raw code so the UI never shows nothing.
-    static func keyName(for keyCode: UInt32) -> String {
+    static func keyName(for keyCode: UInt32, in language: AppLanguage) -> String {
+        let keypad = switch language {
+        case .japanese: "テンキー"
+        case .english: "Keypad "
+        }
         switch keyCode {
         case 49: return "Space"
         case 36: return "Return"
@@ -117,24 +123,24 @@ public struct Hotkey: Codable, Equatable, Sendable {
         case 121: return "PageDown"
 
         // Keypad. Labelled so it is distinguishable from the number row.
-        case 82: return "テンキー0"
-        case 83: return "テンキー1"
-        case 84: return "テンキー2"
-        case 85: return "テンキー3"
-        case 86: return "テンキー4"
-        case 87: return "テンキー5"
-        case 88: return "テンキー6"
-        case 89: return "テンキー7"
-        case 91: return "テンキー8"
-        case 92: return "テンキー9"
-        case 65: return "テンキー."
-        case 67: return "テンキー*"
-        case 69: return "テンキー+"
-        case 71: return "テンキーClear"
-        case 75: return "テンキー/"
-        case 76: return "テンキーEnter"
-        case 78: return "テンキー-"
-        case 81: return "テンキー="
+        case 82: return keypad + "0"
+        case 83: return keypad + "1"
+        case 84: return keypad + "2"
+        case 85: return keypad + "3"
+        case 86: return keypad + "4"
+        case 87: return keypad + "5"
+        case 88: return keypad + "6"
+        case 89: return keypad + "7"
+        case 91: return keypad + "8"
+        case 92: return keypad + "9"
+        case 65: return keypad + "."
+        case 67: return keypad + "*"
+        case 69: return keypad + "+"
+        case 71: return keypad + "Clear"
+        case 75: return keypad + "/"
+        case 76: return keypad + "Enter"
+        case 78: return keypad + "-"
+        case 81: return keypad + "="
 
         // Punctuation.
         case 27: return "-"

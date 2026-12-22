@@ -17,6 +17,7 @@ public final class Preferences {
         static let hotkeyKeyCode = "hotkeyKeyCode"
         static let hotkeyModifiers = "hotkeyModifiers"
         static let appearance = "appearance"
+        static let language = "language"
     }
 
     private let defaults: UserDefaults
@@ -49,6 +50,14 @@ public final class Preferences {
             defaults.string(forKey: Key.appearance).flatMap(AppearancePreference.init) ?? .system
         }
         set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
+    }
+
+    /// An unknown stored value reads as `.system` rather than failing.
+    public var language: LanguagePreference {
+        get {
+            defaults.string(forKey: Key.language).flatMap(LanguagePreference.init) ?? .system
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.language) }
     }
 
     /// The global hotkey that summons the capture window.
