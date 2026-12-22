@@ -22,6 +22,8 @@ public struct CaptureView: View {
     /// It gets the request's token instead and makes itself first responder.
     @State private var bodyFocusToken: UUID?
 
+    @State private var isFilenameHovered = false
+
     private var strings: Strings { env.strings }
 
     private static let cornerRadius: CGFloat = 14
@@ -33,16 +35,11 @@ public struct CaptureView: View {
 
     private static let nameFont = Font.system(size: 15, weight: .semibold)
     private static let nameNSFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
+    private static let automaticNameNSFont = NSFont.systemFont(ofSize: 15)
+    private static let filenamePadding: CGFloat = 8
     private static let pathNSFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-    /// Room the hint needs before it is worth drawing at all, rather than
-    /// letting it slide under the edge of the field.
-    private static let suffixWidth: CGFloat = 28
 
     /// Advance width of `text`.
-    ///
-    /// Measured directly with AppKit rather than through a `GeometryReader` and
-    /// a preference: preferences set inside a `background` do not reliably reach
-    /// the parent, which left the hint permanently invisible.
     private static func width(of text: String, in font: NSFont) -> CGFloat {
         (text as NSString).size(withAttributes: [.font: font]).width
     }
@@ -88,9 +85,16 @@ public struct CaptureView: View {
     // MARK: - header
 
     private var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 0) {
             closeButton
-            filenameField
+                .padding(.trailing, 14 - Self.filenamePadding)
+            HStack(spacing: 6) {
+                filenameField
+                if isShowingAutomaticName { automaticNameTag }
+            }
+            // The name is what matters here; in a narrow window the path gives way.
+            .layoutPriority(1)
+            Spacer(minLength: 14)
             destinationChip
         }
         .padding(.leading, 18)
@@ -113,15 +117,60 @@ public struct CaptureView: View {
         .accessibilityLabel(strings.close)
     }
 
+    /// As wide as its text. Bare until the pointer or the caret is in it, so that
+    /// it reads as a heading but shows itself to be a field when approached.
     private var filenameField: some View {
-        // The placeholder is drawn by `filenameHint`, together with the
-        // extension.
-        TextField("", text: $session.filename)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            filenameTextField
+            if let suffix = NoteWriter.markdownSuffix(for: shownFilename) {
+                Text(suffix)
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(Palette.textFaint.ui)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, Self.filenamePadding)
+        .frame(height: 30)
+        .background(
+            focusedField == .filename || isFilenameHovered ? Palette.field.ui : .clear,
+            in: RoundedRectangle(cornerRadius: 7)
+        )
+        .contentShape(Rectangle())
+        // The text field covers only the text; the rest of the box is the field too.
+        .onTapGesture { focusedField = .filename }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active:
+                isFilenameHovered = true
+                NSCursor.iBeam.set()
+            case .ended:
+                isFilenameHovered = false
+                NSCursor.arrow.set()
+            }
+        }
+    }
+
+    /// The name as it stands on screen: the reading being converted, the typed
+    /// name, or the automatic one.
+    private var shownFilename: String {
+        if let composition = ui.filenameComposition { return composition }
+        return isShowingAutomaticName ? session.automaticFilename : session.filename
+    }
+
+    private var isShowingAutomaticName: Bool {
+        session.isFilenameBlank && !ui.isFilenameComposing
+    }
+
+    private var filenameTextField: some View {
+        let isAutomatic = isShowingAutomaticName
+        let width = Self.width(of: shownFilename, in: isAutomatic ? Self.automaticNameNSFont : Self.nameNSFont)
+        return TextField("", text: $session.filename)
             .textFieldStyle(.plain)
             .font(Self.nameFont)
             .foregroundStyle(Palette.textPrimary.ui)
             .focused($focusedField, equals: .filename)
-            .accessibilityLabel(strings.filenamePlaceholder)
+            .accessibilityLabel(strings.filename)
             // Enter in the name field jumps to the body rather than saving, so a
             // stray Return never writes a half-written note.
             //
@@ -131,62 +180,34 @@ public struct CaptureView: View {
             // writing `.body` there matches no view and focus simply stays put.
             // Measured.
             .onSubmit { ui.focusRequest = .body }
-            .overlay(alignment: .leading) { filenameHint }
-    }
-
-    /// What the field shows besides the typed text: the extension that will be
-    /// written, and while the name is blank, the placeholder or a note that a name
-    /// will be given.
-    ///
-    /// Not while a conversion is in flight: the reading on screen never reaches
-    /// the binding (`setMarkedText` posts no change — the body's measured rule,
-    /// and the field editor behaves the same), so everything here would be drawn
-    /// for the pre-conversion text, under what is being typed. Same decision as
-    /// the body placeholder: while the input method holds the text, step aside.
-    /// `CapturePanel.reportFilenameComposition()` supplies the flag.
-    private var filenameHint: some View {
-        GeometryReader { proxy in
-            Group {
-                if ui.isFilenameComposing {
-                    EmptyView()
-                } else if !session.isFilenameBlank {
-                    typedNameSuffix(fieldWidth: proxy.size.width)
-                } else {
-                    // Says that a name will be given, not which: the time in it is
-                    // not settled until the save, and a clock ticking here flickered
-                    // beside the text being written.
-                    HStack(alignment: .firstTextBaseline, spacing: session.isBodyBlank ? 4 : 2) {
-                        Text(session.isBodyBlank ? strings.filenamePlaceholder : strings.automaticName)
-                            .font(Self.nameFont)
-                        suffixText(".md")
-                    }
+            // Room for the caret after the last character.
+            .frame(maxWidth: width.rounded(.up) + 2)
+            // Not while a conversion is in flight: the reading on screen never
+            // reaches the binding, so the preview would be drawn under it.
+            // `CapturePanel.reportFilenameComposition()` supplies the reading.
+            .overlay(alignment: .leading) {
+                if isAutomatic {
+                    Text(session.automaticFilename)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Palette.textFaint.ui)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
                 }
             }
-            .foregroundStyle(Palette.textFaint.ui)
-            .lineLimit(1)
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func typedNameSuffix(fieldWidth: CGFloat) -> some View {
-        let typed = Self.width(of: session.filename, in: Self.nameNSFont)
-        if let suffix = NoteWriter.markdownSuffix(for: session.filename),
-           typed + Self.suffixWidth <= fieldWidth {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                // Invisible, for its baseline: the suffix is in another font.
-                Text(" ").font(Self.nameFont).frame(width: typed + 2)
-                suffixText(suffix)
-            }
-        }
-    }
-
-    private func suffixText(_ suffix: String) -> some View {
-        Text(suffix)
-            .font(.system(size: 13, design: .monospaced))
+    private var automaticNameTag: some View {
+        Text(strings.automaticName)
+            .font(.system(size: 11))
+            .foregroundStyle(Palette.textSecondary.ui)
             .fixedSize()
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .overlay {
+                // Just short of a full pill: at exactly half the height the
+                // stroke leaves specks where the arcs meet.
+                RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.tagBorder.ui)
+            }
     }
 
     private var destinationChip: some View {
@@ -200,7 +221,7 @@ public struct CaptureView: View {
                     .truncationMode(.middle)
                     // As wide as the path, up to a limit that leaves the filename
                     // room in the narrowest window.
-                    .frame(width: min(Self.width(of: path, in: Self.pathNSFont).rounded(.up) + 1, 170))
+                    .frame(minWidth: 40, maxWidth: min(Self.width(of: path, in: Self.pathNSFont).rounded(.up) + 1, 170))
             }
             .foregroundStyle(Palette.textSecondary.ui)
             .padding(.horizontal, 10)

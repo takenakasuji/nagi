@@ -70,15 +70,16 @@ struct DraftSessionTests {
         #expect(session.store.load().activeDraft == nil)
     }
 
-    @Test("ファイル名が空なら保存した時刻で自動命名する")
+    @Test("ファイル名が空なら、表示していた自動の名前で保存する")
     func saveNamesBlankFilenameAutomatically() throws {
         let moment = Date(timeIntervalSince1970: 1_797_900_840)
         for blank in ["", "   "] {
             let (session, _) = makeSession()
+            session.refreshAutomaticFilename(at: moment)
             session.body = "本文はある"
             session.filename = blank
 
-            let url = try session.save(at: moment)
+            let url = try session.save()
 
             #expect(url.lastPathComponent == NoteWriter.automaticName(at: moment) + ".md")
             #expect(try String(contentsOf: url, encoding: .utf8) == "本文はある")
@@ -95,6 +96,26 @@ struct DraftSessionTests {
         #expect(throws: NoteWriterError.emptyFilename) { try session.save() }
         // The user's text must survive a refused save.
         #expect(session.body == "本文はある")
+    }
+
+    @Test("自動の名前は、空のメモを開くたびに改まり、書き始めたら変わらない")
+    func automaticFilenameFollowsOpening() throws {
+        let (session, _) = makeSession()
+        let opened = Date(timeIntervalSince1970: 1_797_900_840)
+
+        session.refreshAutomaticFilename(at: opened)
+        session.refreshAutomaticFilename(at: opened + 60)
+        #expect(session.automaticFilename == NoteWriter.automaticName(at: opened + 60))
+        #expect(session.isCurrentEmpty)
+
+        session.body = "書きかけ"
+        session.refreshAutomaticFilename(at: opened + 120)
+        #expect(session.automaticFilename == NoteWriter.automaticName(at: opened + 60))
+
+        // 再起動をまたいでも同じ
+        try session.suspend()
+        let relaunched = DraftSession(store: session.store, notesDirectory: session.notesDirectory)
+        #expect(relaunched.automaticFilename == session.automaticFilename)
     }
 
     // MARK: - stashing

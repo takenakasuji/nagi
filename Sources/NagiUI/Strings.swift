@@ -39,8 +39,8 @@ struct StringTable {
     let notSet = Localized("未設定", "Not set")
 
     // Header and body
-    let filenamePlaceholder = Localized("ファイル名（任意）", "File name (optional)")
-    let automaticName = Localized("{自動命名}", "{auto-named}")
+    let filename = Localized("ファイル名", "File name")
+    let automaticName = Localized("自動命名", "Auto-named")
     let bodyPlaceholder = Localized(
         "雑に書く。整理はあとで Claude に任せる。",
         "Write it rough. Let Claude tidy it up later."

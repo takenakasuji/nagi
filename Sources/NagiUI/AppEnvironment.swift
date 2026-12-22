@@ -169,6 +169,7 @@ public final class AppEnvironment {
         // a fresh, empty note greeting the user with "保存しました" reads as if
         // they had just saved something.
         beginAction()
+        session.refreshAutomaticFilename()
         window?.show()
     }
 
